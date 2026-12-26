@@ -11,7 +11,7 @@ from app.dtos.analysis_dto import AnalysisPipelineResultDto
 from app.repositories.message_repository import IMessageRepository
 from app.repositories.user_repository import IParameterRepository
 from app.services.alert_service import IAlertService
-from app.services.clustering_service import IClusteringService
+from app.services.clustering_service import MAX_ANALYSED_MESSAGES, IClusteringService
 from app.services.narrative_classifier_service import INarrativeClassifierService
 from app.services.scoring_service import IScoringService
 from app.services.text_normaliser import ITextNormaliser
@@ -54,7 +54,7 @@ class AnalysisPipelineService:
         time_window_minutes = params.time_window_minutes or 30
 
         # 2. Normalisation verification (ensure all stored messages have normalised text)
-        stored_messages = self._message_repo.list_messages(limit=1000)
+        stored_messages = self._message_repo.list_messages(limit=MAX_ANALYSED_MESSAGES)
         for msg in stored_messages:
             if not msg.normalised_text and msg.raw_text:
                 self._normaliser.normalise(msg.raw_text)

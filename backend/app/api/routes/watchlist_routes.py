@@ -4,7 +4,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
-from app.core.dependencies import AuthServiceDep, BearerTokenDep, WatchlistServiceDep
+from app.core.dependencies import (
+    AuthServiceDep,
+    BearerTokenDep,
+    CollectorServiceDep,
+    WatchlistServiceDep,
+)
 from app.dtos.watchlist_dto import (
     AddWatchlistChannelInputDto,
     PaginatedWatchlistResponseDto,
@@ -12,6 +17,9 @@ from app.dtos.watchlist_dto import (
 )
 
 router = APIRouter(prefix="/api/v1/watchlist", tags=["watchlist"])
+
+# Matches the longest look-back period offered on the dashboard.
+BACKFILL_DAYS_ON_ADD = 30
 
 
 @router.get("", response_model=PaginatedWatchlistResponseDto)
@@ -29,9 +37,16 @@ def add_watchlist_channel(
     token: BearerTokenDep,
     auth_service: AuthServiceDep,
     watchlist_service: WatchlistServiceDep,
+    collector_service: CollectorServiceDep = None,  # type: ignore[assignment]
 ) -> WatchlistChannelDto:
+    """Adds a public channel. With Telegram connected the channel is looked up (real title,
+    subscribers, language) and its last 30 days of posts are downloaded."""
     user = auth_service.require_roles(token, ("journalist", "admin"))
-    return watchlist_service.add_channel(payload, added_by=user.email)
+    if collector_service is None:
+        return watchlist_service.add_channel(payload, added_by=user.email)
+    return collector_service.resolve_and_add_channel(
+        payload.handle_or_url, added_by=user.email, backfill_days=BACKFILL_DAYS_ON_ADD
+    )
 
 
 @router.post("/{channel_id}/toggle", response_model=WatchlistChannelDto)

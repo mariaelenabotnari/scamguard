@@ -1,10 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type {
-  ShellSummaryDto,
-  SupportedLocale,
-  TimeRangeOption,
-} from '../../dtos/layout.dto';
+import type { ShellSummaryDto } from '../../dtos/layout.dto';
 import { isMockMode } from '../../lib/api/http-client';
 import { MOCK_SHELL_SUMMARY } from '../../mocks/layout.mock';
 import { authService } from '../../services/auth.service';
@@ -16,10 +12,10 @@ const INITIAL_SHELL_SUMMARY: ShellSummaryDto = {
   lastCollectionLabel: 'Syncing...',
   unreadAlertsCount: 0,
   user: {
-    fullName: 'ScamGuard Analyst',
-    roleLabel: 'Surveillance Desk',
-    role: 'admin',
-    initials: 'SA',
+    fullName: 'Guest',
+    roleLabel: 'Not signed in',
+    role: 'visitor',
+    initials: 'G',
   },
   pulseBars: [],
   quickCards: [
@@ -55,27 +51,25 @@ const INITIAL_SHELL_SUMMARY: ShellSummaryDto = {
 
 export interface AppShellProps {
   children: React.ReactNode;
-  selectedRange?: TimeRangeOption;
-  onRangeChange?: (range: TimeRangeOption) => void;
 }
 
-export function AppShell({
-  children,
-  selectedRange: controlledRange,
-  onRangeChange,
-}: AppShellProps) {
+export function AppShell({ children }: AppShellProps) {
   const navigate = useNavigate();
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [internalRange, setInternalRange] = useState<TimeRangeOption>('7d');
-  const [locale, setLocale] = useState<SupportedLocale>('EN');
   const [summary, setSummary] = useState<ShellSummaryDto>(() =>
     isMockMode() ? MOCK_SHELL_SUMMARY : INITIAL_SHELL_SUMMARY,
   );
 
-  const activeRange = controlledRange ?? internalRange;
-  const navItems = layoutService.getNavItems();
+  // The alerts badge shows the real number of open alerts, and nothing when there are none.
+  const navItems = layoutService
+    .getNavItems()
+    .map((item) =>
+      item.id === 'alerts' && summary.unreadAlertsCount > 0
+        ? { ...item, badgeCount: summary.unreadAlertsCount }
+        : item,
+    );
 
   useEffect(() => {
     let isMounted = true;
@@ -93,11 +87,6 @@ export function AppShell({
       isMounted = false;
     };
   }, []);
-
-  const handleRangeChange = (nextRange: TimeRangeOption) => {
-    setInternalRange(nextRange);
-    onRangeChange?.(nextRange);
-  };
 
   const handleSearchSubmit = (query: string) => {
     const trimmed = query.trim();
@@ -119,7 +108,6 @@ export function AppShell({
         {/* Left Navigation Column */}
         <Sidebar
           items={navItems}
-          userRole={summary.user.role}
           isCollapsed={isSidebarCollapsed}
           onToggleCollapse={() => setIsSidebarCollapsed((prev) => !prev)}
           isMobileOpen={isMobileMenuOpen}
@@ -132,11 +120,6 @@ export function AppShell({
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             onSearchSubmit={handleSearchSubmit}
-            lastCollectionLabel={summary.lastCollectionLabel}
-            selectedRange={activeRange}
-            onRangeChange={handleRangeChange}
-            locale={locale}
-            onLocaleChange={setLocale}
             unreadAlertsCount={summary.unreadAlertsCount}
             user={summary.user}
             onSignOut={handleSignOut}

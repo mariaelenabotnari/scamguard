@@ -2,50 +2,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { AppRoutes } from '../../../app/router';
-import { AdminService } from '../../../services/admin.service';
 import { AuthService } from '../../../services/auth.service';
-import { LoginPage } from '../../auth/pages/LoginPage';
-import { RegisterPage } from '../../auth/pages/RegisterPage';
-import { AdminSettingsPage } from './AdminSettingsPage';
+import { LoginPage } from './LoginPage';
+import { RegisterPage } from './RegisterPage';
 
-describe('Auth, Admin Settings, and Polish Views (Branch 3 of 3)', () => {
-  it('enforces max 10-minute collection interval and bumps parameter version on save', async () => {
-    const adminService = new AdminService();
-    render(
-      <MemoryRouter initialEntries={['/admin']}>
-        <AdminSettingsPage service={adminService} />
-      </MemoryRouter>,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText(/Active Parameter Set: v1\.4/i)).toBeInTheDocument();
-    });
-
-    const intervalInput = screen.getByLabelText(/Collector Poll Interval/i);
-    const saveButton = screen.getByRole('button', {
-      name: /Save & Bump Parameter Version/i,
-    });
-
-    // Reject > 10 minutes
-    fireEvent.change(intervalInput, { target: { value: '15' } });
-    fireEvent.click(saveButton);
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(/Collection interval must be between 1 and 10 minutes/i),
-      ).toBeInTheDocument();
-    });
-
-    // Accept <= 10 minutes and increment parameter version to v1.5
-    fireEvent.change(intervalInput, { target: { value: '8' } });
-    fireEvent.click(saveButton);
-
-    await waitFor(() => {
-      expect(screen.getByText(/Active Parameter Set: v1\.5/i)).toBeInTheDocument();
-      expect(screen.getByText(/Saved new parameter version v1\.5/i)).toBeInTheDocument();
-    });
-  });
-
+describe('Auth pages and 404', () => {
   it('validates login and researcher self-registration forms', async () => {
     const authService = new AuthService();
     const { unmount } = render(
@@ -122,9 +83,7 @@ describe('Auth, Admin Settings, and Polish Views (Branch 3 of 3)', () => {
       </MemoryRouter>,
     );
 
-    expect(
-      screen.getByText('Insufficient Role Permissions (403)'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Insufficient Role Permissions (403)')).toBeInTheDocument();
     unmount();
 
     render(
@@ -136,4 +95,3 @@ describe('Auth, Admin Settings, and Polish Views (Branch 3 of 3)', () => {
     expect(screen.getByText('Page Not Found (404)')).toBeInTheDocument();
   });
 });
-

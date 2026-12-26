@@ -1,6 +1,8 @@
 """HTTP routes for coordinated clusters list, side-by-side comparison, and detection trigger."""
 
-from fastapi import APIRouter
+from typing import Annotated
+
+from fastapi import APIRouter, Query
 
 from app.core.dependencies import AuthServiceDep, BearerTokenDep, ClusteringServiceDep
 from app.dtos.cluster_dto import (
@@ -15,8 +17,13 @@ router = APIRouter(prefix="/api/v1/clusters", tags=["clusters"])
 @router.get("", response_model=list[ClusterSummaryDto])
 def list_detected_clusters(
     clustering_service: ClusteringServiceDep,
+    days: Annotated[int | None, Query(ge=1, le=365)] = None,
+    channels: Annotated[
+        str | None, Query(description="Comma-separated channel ids to follow")
+    ] = None,
 ) -> list[ClusterSummaryDto]:
-    return clustering_service.list_clusters()
+    channel_ids = [c.strip() for c in channels.split(",") if c.strip()] if channels else None
+    return clustering_service.list_clusters(days=days, channel_ids=channel_ids)
 
 
 @router.get("/{cluster_id}", response_model=ClusterDetailDto)

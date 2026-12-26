@@ -21,8 +21,9 @@ export interface WatchlistChannelDto {
 
 export interface AddWatchlistChannelInputDto {
   handleOrUrl: string;
-  title: string;
-  language: 'RO' | 'RU' | 'MIXED';
+  /** Optional: the real title and language are looked up on Telegram. */
+  title?: string;
+  language?: 'RO' | 'RU' | 'MIXED';
 }
 
 export interface CoMovingChannelDto {
@@ -59,6 +60,8 @@ export interface ChannelDetailDto {
   addedBy: string;
   score: number;
   riskBand: RiskBand;
+  /** Sent by the backend; false when there are too few clusters for a fair level. */
+  hasSufficientData?: boolean;
   scoreHistory: readonly ChannelScoreHistoryPointDto[];
   explanation: ScoreExplanationDto;
   coMovingChannels: readonly CoMovingChannelDto[];

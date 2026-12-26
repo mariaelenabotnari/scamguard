@@ -30,7 +30,7 @@ describe('Investigation Views (AlertsPage, ChannelDetailPage, ClusterComparePage
     });
   });
 
-  it('renders ChannelDetailPage with score history, explanation block, co-moving channels, and joined clusters', async () => {
+  it('renders ChannelDetailPage with a plain summary, peers and shared messages', async () => {
     render(
       <MemoryRouter initialEntries={['/channels/ch-moldova-pulse']}>
         <AppRoutes />
@@ -38,23 +38,23 @@ describe('Investigation Views (AlertsPage, ChannelDetailPage, ClusterComparePage
     );
 
     await waitFor(() => {
-      expect(
-        screen.getByRole('heading', { name: '@moldova_news_pulse' }),
-      ).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: '@moldova_news_pulse' })).toBeInTheDocument();
     });
 
-    // Score & Explanation block
-    expect(screen.getByText('HIGH RISK • 91/100')).toBeInTheDocument();
-    expect(screen.getByTestId('channel-explanation-block')).toHaveTextContent(
-      'Flagged due to high cluster participation',
+    // One plain level label instead of a numeric score and point boxes
+    expect(screen.getByText('High coordination')).toBeInTheDocument();
+    expect(screen.queryByText(/pts/)).toBeNull();
+    expect(screen.getByTestId('channel-summary')).toHaveTextContent(
+      /shared \d+ messages? that other channels also posted/i,
     );
-    expect(screen.getByText('+34 pts')).toBeInTheDocument();
+    expect(screen.getByText('Times it posted first')).toBeInTheDocument();
 
-    // Co-moving channels and joined clusters
+    // Peers and shared messages
     expect(screen.getByText('@gagauzia_voice_md')).toBeInTheDocument();
-    expect(
-      screen.getByText(/same message posted by 5 channels in 8 minutes/i),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/same message posted by 5 channels in 8 minutes/i)).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /see who else posted it/i }).length).toBeGreaterThan(
+      0,
+    );
   });
 
   it('renders ClusterComparePage with highlighted differences and deleted-post state', async () => {
@@ -65,9 +65,7 @@ describe('Investigation Views (AlertsPage, ChannelDetailPage, ClusterComparePage
     );
 
     await waitFor(() => {
-      expect(
-        screen.getByLabelText(/side-by-side message comparison/i),
-      ).toBeInTheDocument();
+      expect(screen.getByLabelText(/side-by-side message comparison/i)).toBeInTheDocument();
     });
 
     // Highlighted diff token in second post
@@ -81,9 +79,6 @@ describe('Investigation Views (AlertsPage, ChannelDetailPage, ClusterComparePage
     expect(deletedPostBlock).toHaveTextContent(
       'срочно тарифы на газ и электроэнергию будут удвоены',
     );
-    expect(
-      screen.getByText('sha256:7d12f04e89a6c3105b4d2e9901f8a3c4'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('sha256:7d12f04e89a6c3105b4d2e9901f8a3c4')).toBeInTheDocument();
   });
 });
-

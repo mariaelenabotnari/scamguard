@@ -24,9 +24,10 @@ services:
     container_name: scamguard-backend
     restart: unless-stopped
     env_file:
-      - path: .env
-        required: false
+      # Later files win, so defaults come first and your real .env overrides them.
       - path: .env.example
+        required: false
+      - path: .env
         required: false
     volumes:
       - ./sessions:/app/sessions

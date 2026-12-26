@@ -64,3 +64,13 @@ Among all models passing Hard Gate 1 ($\text{FPR}_{\text{v2}} \le 5.0\%$):
   1. Fix `_load_curated_debunks` / `classify_one` to read `nearest_debunk.get("primary_label") or nearest_debunk.get("category_id")` so the 500-item debunk index actually participates in signal corroboration.
   2. Treat keyword hits and lexicon prototype similarity as **one** lexical topic signal (`lexical_signal`), requiring corroboration from either the learned ML classifier (`ml_prob >= 0.28` and `ml_prob > ml_probs.get(10, 0.0) * 0.5`) or a verified debunk match (`debunk_sim >= 0.68`) whenever the ML classifier predicts `Benign (Cat 10)` as the dominant class (`ml_probs.get(10, 0.0) >= 0.45`).
 
+
+---
+
+## 5. Product scope changes (December 2026)
+
+- **Dashboard.** Overview is a three-step flow: followed channels, a look-back period (24 hours, 3 days, 7 days, 30 days), and the flagged messages. Each flagged message lists every channel that posted a similar text, in order, with a plain label (Identical / Almost identical / Reworded) and each channel's own wording on demand. KPI cards, timeline chart, narrative chart and system widgets were removed because they hid the answer to "what was repeated across my channels".
+- **Channel management** happens only on the Channels page. Overview lists followed channels read-only.
+- **Settings removed.** Similarity threshold and time window are fixed, versioned defaults; there is no editing UI or admin API. FR-17 is dropped. Parameter versions are still stored with every result (NFR-15).
+- **No hardcoded or demo data at runtime.** Adding a channel resolves it on Telegram and downloads 30 days of posts. With no authorised session the API returns 503 `TELEGRAM_NOT_CONNECTED` and never uses a simulated client. No accounts are seeded (test suite only, via `SCAMGUARD_SEED_DEMO_USERS`). Account age is derived from the creation date. Unknown values (subscriber count, narrative confidence) are hidden, not replaced by placeholders.
+- **Channel profile** shows a single level label (or "Not enough data yet"), a short summary and simple counts instead of the numeric score breakdown and trend line.

@@ -21,7 +21,7 @@ class IWatchlistRepository(Protocol):
         title: str,
         language: ChannelLanguage,
         added_by: str,
-        subscribers_count: int = 1200,
+        subscribers_count: int = 0,
         telegram_channel_id: int | None = None,
     ) -> WatchlistChannelDto: ...
     def update_last_collection(
@@ -96,7 +96,7 @@ class SqliteWatchlistRepository:
         title: str,
         language: ChannelLanguage,
         added_by: str,
-        subscribers_count: int = 1200,
+        subscribers_count: int = 0,
         telegram_channel_id: int | None = None,
     ) -> WatchlistChannelDto:
         today_str = datetime.now(UTC).strftime("%Y-%m-%d")

@@ -7,7 +7,6 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes.admin_routes import router as admin_router
 from app.api.routes.analysis_routes import router as analysis_router
 from app.api.routes.auth_routes import router as auth_router
 from app.api.routes.cluster_routes import router as cluster_router
@@ -70,7 +69,6 @@ def create_app() -> FastAPI:
     application.include_router(health_router)
     application.include_router(v1_system_router)
     application.include_router(auth_router)
-    application.include_router(admin_router)
     application.include_router(watchlist_router)
     application.include_router(collector_router)
     application.include_router(analysis_router)

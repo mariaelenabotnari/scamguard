@@ -25,6 +25,17 @@ from app.repositories.user_repository import IUserRepository, StoredUserRecord
 from app.services.email_service import EmailService
 
 
+def _account_age_days(created_at: str) -> int:
+    """Whole days since the account was created (0 if the stored date is unreadable)."""
+    try:
+        created = datetime.fromisoformat(created_at.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return 0
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=UTC)
+    return max(0, (datetime.now(UTC) - created).days)
+
+
 class IAuthService(Protocol):
     def register(self, payload: RegisterInputDto) -> VerificationResponseDto: ...
     def verify_email(self, payload: VerifyEmailInputDto) -> AuthSessionDto: ...
@@ -231,7 +242,7 @@ class AuthService:
             )
 
         self._rate_limiter.reset(rate_key)
-        account_age = 45 if stored.role == "admin" else 14
+        account_age = _account_age_days(stored.created_at)
         return self._build_session(stored, account_age_days=account_age)
 
     def refresh(self, refresh_token: str) -> AuthSessionDto:
@@ -245,7 +256,7 @@ class AuthService:
                 status_code=401,
             )
         self._token_manager.revoke_token(refresh_token)
-        account_age = 45 if stored.role == "admin" else 14
+        account_age = _account_age_days(stored.created_at)
         return self._build_session(stored, account_age_days=account_age)
 
     def logout(self, token: str) -> None:
@@ -261,7 +272,7 @@ class AuthService:
                 message="Authenticated user was not found.",
                 status_code=401,
             )
-        account_age = 45 if stored.role == "admin" else 14
+        account_age = _account_age_days(stored.created_at)
         return self._to_user_dto(stored, account_age_days=account_age)
 
     def require_roles(

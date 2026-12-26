@@ -90,6 +90,7 @@ describe('ClustersListPage (feat/fe-clusters-list)', () => {
       getNarrativeCategories: () => [],
       getClusters: () => Promise.reject(new Error('Cluster service unavailable')),
       getClusterDetail: () => Promise.reject(new Error('Cluster service unavailable')),
+      refreshFromTelegram: () => Promise.resolve(),
     };
 
     render(

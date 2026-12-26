@@ -54,7 +54,10 @@ export function RiskRankingTable({ channels }: RiskRankingTableProps) {
             </span>
           </div>
           <p className="text-xs text-ink-muted">
-            {row.title} • {row.subscribersCount.toLocaleString()} subscribers
+            {row.title}
+            {row.subscribersCount > 0
+              ? ` • ${row.subscribersCount.toLocaleString()} subscribers`
+              : ''}
           </p>
         </div>
       ),
@@ -113,9 +116,7 @@ export function RiskRankingTable({ channels }: RiskRankingTableProps) {
               <span>Why?</span>
             </button>
           </div>
-          <p className="max-w-xs text-[11px] text-ink-muted">
-            {row.explanation.summary}
-          </p>
+          <p className="max-w-xs text-[11px] text-ink-muted">{row.explanation.summary}</p>
         </div>
       ),
     },
@@ -135,11 +136,7 @@ export function RiskRankingTable({ channels }: RiskRankingTableProps) {
 
   return (
     <>
-      <Table
-        columns={columns}
-        data={channels}
-        rowKey={(row) => row.id}
-      />
+      <Table columns={columns} data={channels} rowKey={(row) => row.id} />
 
       {explainedChannel ? (
         <Modal
@@ -212,4 +209,3 @@ export function RiskRankingTable({ channels }: RiskRankingTableProps) {
     </>
   );
 }
-

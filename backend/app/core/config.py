@@ -1,6 +1,6 @@
 """Application configuration settings loaded from environment variables."""
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -34,8 +34,19 @@ class Settings(BaseSettings):
     telegram_phone: str | None = None
     telegram_session_path: str = "./sessions/scamguard_collector"
     collection_interval_minutes: int = 10
+    cluster_max_span_minutes: int = 1440
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    @field_validator(
+        "telegram_api_id", "telegram_api_hash", "telegram_phone", "smtp_host", mode="before"
+    )
+    @classmethod
+    def _blank_to_none(cls, value: object) -> object:
+        """Treat empty env values (e.g. `TELEGRAM_API_ID=`) as unset instead of crashing."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
 
 def get_settings() -> Settings:

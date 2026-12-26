@@ -30,7 +30,9 @@ from app.dtos.dashboard_dto import (
 class IDashboardService(Protocol):
     def get_overview(self, time_range: TimeRangeOption) -> DashboardOverviewDto: ...
 
-    def get_shell_summary(self, role: UserRole = "visitor") -> ShellSummaryDto: ...
+    def get_shell_summary(
+        self, role: UserRole = "visitor", full_name: str | None = None
+    ) -> ShellSummaryDto: ...
 
     def record_latency(self, event_type: str, latency_ms: float) -> None: ...
 
@@ -308,7 +310,9 @@ class DashboardService(IDashboardService):
             systemStatus=system_status,
         )
 
-    def get_shell_summary(self, role: UserRole = "visitor") -> ShellSummaryDto:
+    def get_shell_summary(
+        self, role: UserRole = "visitor", full_name: str | None = None
+    ) -> ShellSummaryDto:
         conn = self._db.connection
 
         row_al = conn.execute(
@@ -380,17 +384,24 @@ class DashboardService(IDashboardService):
         )
 
         role_label = (
-            "Lead Researcher"
+            "Researcher"
             if role == "journalist"
-            else "System Administrator"
+            else "Administrator"
             if role == "admin"
-            else "Guest Analyst"
+            else "Not signed in"
+        )
+        display_name = (full_name or "").strip() or "Guest"
+        name_parts = [p for p in display_name.split() if p]
+        initials = (
+            (name_parts[0][0] + (name_parts[1][0] if len(name_parts) > 1 else "")).upper()
+            if name_parts
+            else "G"
         )
         user = UserProfileSummaryDto(
-            fullName="Elena Botnari" if role != "admin" else "Administrator",
+            fullName=display_name,
             roleLabel=role_label,
             role=role,
-            initials="EB" if role != "admin" else "AD",
+            initials=initials,
         )
 
         last_collection_label = "Collected • Active" if msg_count > 0 else "No runs yet • Idle"

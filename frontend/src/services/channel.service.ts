@@ -108,8 +108,8 @@ export class ChannelService implements IChannelService {
       const newEntry: WatchlistChannelDto = {
         id: `ch-${normalizedHandle.slice(1).toLowerCase()}`,
         handle: normalizedHandle,
-        title: input.title.trim() || normalizedHandle,
-        language: input.language,
+        title: (input.title ?? '').trim() || normalizedHandle,
+        language: input.language ?? 'RO',
         status: 'active',
         addedBy: currentUser?.username || currentUser?.fullName || 'investigator',
         addedAt: new Date().toISOString().slice(0, 10),

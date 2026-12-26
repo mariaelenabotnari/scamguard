@@ -12,9 +12,9 @@ from app.repositories.message_repository import SqliteMessageRepository
 from app.repositories.watchlist_repository import SqliteWatchlistRepository
 from app.services.collector_service import TelegramCollectorService
 from app.services.telegram_client import (
-    FakeTelegramClientAdapter,
     ITelegramClientAdapter,
     TelethonClientAdapter,
+    UnconfiguredTelegramClientAdapter,
 )
 from app.services.text_normaliser import TextNormaliser
 
@@ -152,7 +152,7 @@ def _get_collector() -> TelegramCollectorService:
             api_hash=settings.telegram_api_hash,
         )
     else:
-        client = FakeTelegramClientAdapter()
+        client = UnconfiguredTelegramClientAdapter()
 
     analysis_service = get_analysis_pipeline_service(db_manager=db_manager)
 

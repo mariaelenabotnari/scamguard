@@ -23,9 +23,7 @@ export function ClusterCard({ cluster }: ClusterCardProps) {
       {/* Top Row: Narrative Chip, Channel Count & Time Span, and Details Button */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="brand">
-            {cluster.narrativeCategory}
-          </Badge>
+          <Badge variant="brand">{cluster.narrativeCategory}</Badge>
           <span className="text-xs font-semibold text-brand-800">
             {cluster.participants.length} channels • {cluster.spanMinutes}m spread
           </span>
@@ -66,11 +64,15 @@ export function ClusterCard({ cluster }: ClusterCardProps) {
                   <strong>Detection Method:</strong> {PLAIN_MATCH_METHOD[cluster.matchType]}
                 </p>
                 <p>
-                  <strong>Text Match:</strong> {Math.round(cluster.averageSimilarity * 100)}% similarity
+                  <strong>Text Match:</strong> {Math.round(cluster.averageSimilarity * 100)}%
+                  similarity
                 </p>
-                <p>
-                  <strong>Narrative Confidence:</strong> {Math.round(cluster.narrativeConfidence * 100)}%
-                </p>
+                {cluster.narrativeConfidence !== null ? (
+                  <p>
+                    <strong>Narrative Confidence:</strong>{' '}
+                    {Math.round(cluster.narrativeConfidence * 100)}%
+                  </p>
+                ) : null}
                 <p className="text-[10px] text-ink-muted pt-1 border-t border-brand-100">
                   Settings used: {cluster.parameterVersion}
                 </p>

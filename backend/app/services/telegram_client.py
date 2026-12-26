@@ -6,7 +6,7 @@ import re
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Protocol, cast
+from typing import Any, NoReturn, Protocol, cast
 
 from app.core.errors import AppError
 from app.core.logging import get_logger
@@ -212,6 +212,38 @@ class FakeTelegramClientAdapter:
                 ),
             ],
         }
+
+
+class UnconfiguredTelegramClientAdapter:
+    """Used when no authorised Telegram session exists. Refuses instead of inventing data."""
+
+    def _fail(self) -> NoReturn:
+        raise AppError(
+            code="TELEGRAM_NOT_CONNECTED",
+            message=(
+                "Telegram is not connected. Set TELEGRAM_API_ID and TELEGRAM_API_HASH in .env, "
+                "run `python -m app.cli telegram-login`, then restart the backend."
+            ),
+            status_code=503,
+        )
+
+    def resolve_channel(self, handle_or_url: str) -> ResolvedChannelDto:
+        self._fail()
+
+    def fetch_messages_since(
+        self, channel_id: str, handle: str, min_message_id: int
+    ) -> list[RawTelegramPostDto]:
+        self._fail()
+
+    def fetch_messages_backfill(
+        self, channel_id: str, handle: str, days: int = 7
+    ) -> list[RawTelegramPostDto]:
+        self._fail()
+
+    def check_messages_exist(
+        self, channel_id: str, handle: str, message_ids: list[int]
+    ) -> set[int]:
+        self._fail()
 
 
 class TelethonClientAdapter:
