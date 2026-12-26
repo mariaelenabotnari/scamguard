@@ -5,7 +5,7 @@ import type { WatchlistChannelDto } from '../../../dtos/channel.dto';
 import type { ClusterSummaryDto } from '../../../dtos/cluster.dto';
 import type { IChannelService } from '../../../services/channel.service';
 import type { IClusterService } from '../../../services/cluster.service';
-import { MOCK_CLUSTERS } from '../../../mocks/cluster.mock';
+import { DEFAULT_CLUSTER_DETAIL, MOCK_CLUSTERS } from '../../../mocks/cluster.mock';
 import { MOCK_WATCHLIST_CHANNELS } from '../../../mocks/channel.mock';
 import { DashboardPage } from './DashboardPage';
 
@@ -61,15 +61,30 @@ describe('DashboardPage (follow channels, pick a period, see flagged messages)',
     expect(await screen.findByText(`“${first.representativeSnippet}”`)).toBeInTheDocument();
     const rows = screen.getAllByText(first.participants[0].handle);
     expect(rows.length).toBeGreaterThan(0);
-    expect(screen.getAllByRole('link', { name: /compare the full texts/i }).length).toBe(
+    expect(screen.getAllByRole('link', { name: /full comparison/i }).length).toBe(
       MOCK_CLUSTERS.length,
     );
+  });
+
+  it('labels each channel by how closely it matches and expands to show its wording', async () => {
+    const clusters = makeClusterService(MOCK_CLUSTERS);
+    (clusters.getClusterDetail as ReturnType<typeof vi.fn>).mockResolvedValue(
+      DEFAULT_CLUSTER_DETAIL,
+    );
+    renderPage(makeChannelService(MOCK_WATCHLIST_CHANNELS), clusters);
+
+    expect((await screen.findAllByText('First post')).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getAllByRole('button', { name: /show each channel's wording/i })[0]);
+    expect(await screen.findByText(/words differ from the first post/i)).toBeInTheDocument();
+    expect(clusters.getClusterDetail).toHaveBeenCalledWith(MOCK_CLUSTERS[0].id);
+    expect(screen.getAllByRole('link', { name: /open in telegram/i }).length).toBeGreaterThan(0);
   });
 
   it('re-queries with the chosen period', async () => {
     const clusters = makeClusterService(MOCK_CLUSTERS);
     renderPage(makeChannelService(MOCK_WATCHLIST_CHANNELS), clusters);
-    await screen.findAllByRole('link', { name: /compare the full texts/i });
+    await screen.findAllByRole('link', { name: /full comparison/i });
 
     fireEvent.click(screen.getByRole('radio', { name: '30 days' }));
 

@@ -195,7 +195,7 @@ export function DashboardPage({
               description={`No message was posted by several channels in the last ${periodLabel}. Try a longer period or fetch the newest posts.`}
             />
           ) : (
-            <FlaggedList flagged={flagged} followedIds={followedIds} />
+            <FlaggedList flagged={flagged} followedIds={followedIds} service={clustersService} />
           )}
         </section>
 

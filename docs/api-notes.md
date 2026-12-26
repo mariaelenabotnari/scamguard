@@ -62,3 +62,9 @@ This document outlines the API updates for narrative classification, detailing b
 | `channels` | `ch-1,ch-2` | Comma-separated watchlist channel ids. A cluster is returned when at least one of these channels posted in it. |
 
 A matching cluster still returns **all** of its participants, including channels that are not in `channels`, so the dashboard can show the same text across every channel that posted it.
+
+### Clustering behaviour
+
+- Posts are only grouped when every pair in the group is within the similarity **time window** (an admin setting). `CLUSTER_MAX_SPAN_MINUTES` (default 1440) is an upper bound on a group's total span.
+- Each post's `similarityScore` is its own similarity to the first post, not the group average.
+- The newest 5000 messages are analysed per run.
