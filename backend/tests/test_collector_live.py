@@ -1,5 +1,7 @@
 """Comprehensive tests for ScamGuard live collector: channel resolution, backfill, messy posts, albums, edits, deletions, FloodWait recovery, and CLI commands."""
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from app.core.errors import AppError
@@ -10,6 +12,11 @@ from app.repositories.watchlist_repository import SqliteWatchlistRepository
 from app.services.collector_service import TelegramCollectorService, strip_channel_boilerplate
 from app.services.telegram_client import FakeTelegramClientAdapter
 from app.services.text_normaliser import TextNormaliser
+
+
+def _days_ago(days: float) -> str:
+    """ISO timestamp relative to now so backfill-window tests do not rot."""
+    return (datetime.now(UTC) - timedelta(days=days)).isoformat()
 
 
 def _build_test_harness(
@@ -92,14 +99,14 @@ def test_resolve_and_add_channel_with_backfill() -> None:
                 channelId="ch-chisinau-radar",
                 telegramMessageId=10,
                 rawText="Postare istorică 1 despre tarife la energie în Chișinău.",
-                postedAt="2026-11-01T12:00:00Z",
+                postedAt=_days_ago(2),
                 viewCount=1200,
             ),
             RawTelegramPostDto(
                 channelId="ch-chisinau-radar",
                 telegramMessageId=11,
                 rawText="Postare istorică 2 despre tarife la energie în Chișinău.",
-                postedAt="2026-11-02T14:00:00Z",
+                postedAt=_days_ago(1),
                 viewCount=2400,
             ),
         ]
