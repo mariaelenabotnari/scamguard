@@ -23,12 +23,12 @@ import labels_io as L  # noqa: E402
 
 def export(n: int, mode: str, out: Path, annotator: str, width: int) -> None:
     posts = L.load_posts()
-    rng, chosen, seen = random.Random(), [], set()
+    rng, chosen = random.Random(), []
     while len(chosen) < n:
-        p = L.pick_next({u: v for u, v in posts.items() if u not in seen}, annotator, mode, rng)
+        p = L.pick_next(posts, annotator, mode, rng)
         if p is None:
             break
-        seen.add(p["uid"])
+        posts.pop(p["uid"])  # do not pick it twice in this batch
         chosen.append(p)
     out.write_text(json.dumps(chosen, ensure_ascii=False), encoding="utf-8")
     for i, p in enumerate(chosen):

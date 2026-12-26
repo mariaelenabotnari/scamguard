@@ -63,6 +63,7 @@ def load_posts() -> dict[str, dict]:
             if len(k) < 25 or k in seen_text:
                 continue
             seen_text.add(k)
+            p["_hint"] = hint_score(p["text"])  # computed once; pick_next runs often
             posts[p["uid"]] = p
     return posts
 
@@ -97,12 +98,12 @@ def pick_next(posts: dict[str, dict], annotator: str, mode: str = "mixed", rng: 
         return None
     queue = mode if mode != "mixed" else ("random" if rng.random() < 0.35 else "priority")
     if queue == "priority":
-        hinted = [p for p in todo if hint_score(p["text"]) > 0]
-        pool = sorted(hinted, key=lambda p: -hint_score(p["text"]))[:200] if hinted else todo
+        hinted = [p for p in todo if p.get("_hint", 0) > 0]
+        pool = sorted(hinted, key=lambda p: -p["_hint"])[:200] if hinted else todo
         choice = rng.choice(pool[:50]) if len(pool) > 50 else rng.choice(pool)
     else:
         choice = rng.choice(todo)
-    return {**choice, "_queue": queue, "_hint": hint_score(choice["text"])}
+    return {**choice, "_queue": queue, "_hint": choice.get("_hint", hint_score(choice["text"]))}
 
 
 def record_label(uid: str, label: int | None, annotator: str, queue: str = "", note: str = "") -> dict:
