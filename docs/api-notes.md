@@ -65,6 +65,6 @@ A matching cluster still returns **all** of its participants, including channels
 
 ### Clustering behaviour
 
-- Posts are only grouped when every pair in the group is within the similarity **time window** (an admin setting). `CLUSTER_MAX_SPAN_MINUTES` (default 1440) is an upper bound on a group's total span.
+- Posts are only grouped when every pair in the group is within the similarity **time window** (a fixed, versioned default; there is no settings page). `CLUSTER_MAX_SPAN_MINUTES` (default 1440) is an upper bound on a group's total span.
 - Each post's `similarityScore` is its own similarity to the first post, not the group average.
 - The newest 5000 messages are analysed per run.

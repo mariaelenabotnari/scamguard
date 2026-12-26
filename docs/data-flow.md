@@ -38,8 +38,6 @@
 | **Search** (`/search`) | Unified Search | `SearchService.searchAll` | `GET /api/v1/search` | `SearchService` | `watchlist_channels`, `message_texts`, `clusters` | **Frontend Mock** (`search.mock.ts`) | Execute SQL `LIKE` / FTS across channels, messages, and clusters |
 | **Alerts** (`/alerts`) | Alerts Queue | `AlertService.getAlerts` | `GET /api/v1/alerts` | `AlertService` | `alerts` | **Frontend Mock** (`MOCK_ALERTS`) | Fetch non-dismissed alerts from `alerts` table |
 | **Alerts** (`/alerts`) | Dismiss Alert | `AlertService.dismissAlert` | `POST /api/v1/alerts/{id}/dismiss` | `AlertService` | `alerts` | **Frontend Mock State** | Update `status = 'dismissed'` in database |
-| **Settings** (`/admin`) | Parameters Form | `AdminService.getParameters` | `GET /api/v1/admin/parameters` | `AdminService` | `system_parameters` | **Functional Backend** | Read latest versioned parameters row |
-| **Settings** (`/admin`) | Save Parameters | `AdminService.updateParameters` | `POST /api/v1/admin/parameters` | `AdminService` | `system_parameters` | **Functional Backend** | Insert new version row (`v1.4` $\to$ `v1.5`) |
 | **Auth** (`/register`, `/login`) | Self-Registration & Verify | `AuthService.register`, `verifyEmail` | `POST /api/v1/auth/register`, `/verify-email` | `AuthService`, `EmailService` | `users`, `user_profiles`, `email_verification_codes` | **Fully Live Backend** | Connected to database with real JWT session |
 
 ---
