@@ -37,6 +37,7 @@ if not Path('data/pool_all.jsonl').exists():
 import sys; sys.path.insert(0, '.')
 import audit_language_confound as audit
 import metrics_v2
+from text_clean import clean_telegram_text
 
 def load(name):
     p = Path('data') / f'{name}.jsonl'
@@ -44,7 +45,11 @@ def load(name):
 
 POOL = load('pool_all')                         # v2 pool: every row has split/primary_label/label_quality; some need translation
 CACHE = {r['id']: r for r in load('translations')}   # translations already done locally
-EVAL = {n: load(n) for n in ['gold', 'telegram_labeled_400', 'telegram_llm_labeled_150']}
+EVAL = {n: load(n) for n in ['gold', 'telegram_llm_labeled_150']}   # telegram_labeled_400 overlaps the Telegram training posts, so it is not used
+TG_TRAIN = load('telegram_extra_train')   # 538 real posts, my labels (about 98% benign): hard negatives in the right style
+TG_CALIB = load('telegram_extra_calib')   # 232 real posts: only used to pick the alert threshold
+for rows in [TG_TRAIN, TG_CALIB, EVAL['telegram_llm_labeled_150']]:
+    for r in rows: r['text'] = clean_telegram_text(r['text'])   # same cleaning at train and test time
 print(len(POOL), 'pool rows;', sum(r.get('needs_translation', False) for r in POOL), 'need translation;', len(CACHE), 'cached')""")
 
 md("## 1. Audit (v1 shortcut) and what the v2 pool looks like")
@@ -91,6 +96,9 @@ for lang in ['ro', 'ru']:
     print(lang, f'done ({time.time()-t0:.0f}s)')
 SPLITS = {n: [r for r in POOL if r['split'] == n and not r.get('needs_translation')] for n in ['train', 'val', 'test']}
 SPLITS.update(EVAL)
+SPLITS['train'] = SPLITS['train'] + TG_TRAIN * 3   # real Telegram hard negatives, x3 because they are few
+SPLITS['telegram_calib'] = TG_CALIB
+print('train rows incl. Telegram:', len(SPLITS['train']))
 for name in ['train', 'val', 'test']:
     r = audit.audit_split(SPLITS[name])
     print(name, len(SPLITS[name]), 'EN-share disinfo after translation:', r['english_share_of_disinformation'], '| is-English rule acc:', r['is_english_rule_binary_accuracy'])
@@ -112,7 +120,7 @@ cnt = Counter(r['primary_label'] for r in SPLITS['train'])
 LABELS = sorted(cnt); UNSUPPORTED = [c for c, n in cnt.items() if n < 20]
 print('train counts', dict(sorted(cnt.items())), '| too small:', UNSUPPORTED)
 l2i = {l: i for i, l in enumerate(LABELS)}
-w = np.array([1.0 / np.sqrt(cnt[l]) for l in LABELS]); w = w / w.mean()
+w = np.array([1.0 / (cnt[l] ** 0.3) for l in LABELS]); w = w / w.mean()
 tok = AutoTokenizer.from_pretrained(MODEL)
 
 def enc(rows):
@@ -161,21 +169,52 @@ for ep in range(EPOCHS):
         if bad >= 2: print('early stop'); break
 model = AutoModelForSequenceClassification.from_pretrained('best').to(dev)""")
 
+md("""### 5a. Alert threshold from real Telegram posts
+Real prevalence of narrative posts is about 3 to 6%, so plain argmax over-flags. We only flag a post when
+P(not benign) exceeds a threshold chosen so that at most 5% of *benign* calibration posts (`telegram_extra_calib`, never trained on)
+are flagged. The 150-post blind set is untouched until the final evaluation.""")
+code("""import torch.nn.functional as F
+BEN = LABELS.index(10)
+
+@torch.no_grad()
+def predict_proba(rows):
+    model.eval(); out = []
+    for ids, am, _ in loader(rows, False):
+        with torch.autocast(dev, enabled=dev == 'cuda'):
+            out.append(F.softmax(model(input_ids=ids.to(dev), attention_mask=am.to(dev)).logits.float(), -1).cpu())
+    return torch.cat(out).numpy()
+
+def decide(probs, t):
+    flag = (1 - probs[:, BEN]) > t
+    masked = probs.copy(); masked[:, BEN] = -1
+    return [LABELS[masked[i].argmax()] if flag[i] else 10 for i in range(len(probs))]
+
+cal = SPLITS['telegram_calib']; pc = predict_proba(cal)
+benign_scores = np.array([1 - pc[i, BEN] for i, r in enumerate(cal) if r['primary_label'] == 10])
+THRESH = float(max(0.5, np.percentile(benign_scores, 95)))
+cal_pred = decide(pc, THRESH)
+print(f'threshold={THRESH:.3f}; calib benign flagged={np.mean([p != 10 for p, r in zip(cal_pred, cal) if r["primary_label"] == 10]):.3f}',
+      f'narrative caught={sum(p != 10 and r["primary_label"] != 10 for p, r in zip(cal_pred, cal))}/{sum(r["primary_label"] != 10 for r in cal)}')""")
+
 md("""## 5. Honest evaluation
-`val`/`test` are now translated text and **still synthetic**. `gold` and `telegram_labeled_400` are what matter.
-Do not compare these numbers to the v1 reports: those measured "is it English?".""")
+`val`/`test` are translated claims and **still synthetic**. `gold` and the two Telegram sets are what matter. The Telegram rows are scored
+with the alert threshold; the other sets use plain argmax. `flag_precision` / `flag_recall` treat every non-benign label as "narrative".""")
 code("""RESULTS = {}
-for k in ['val', 'test', 'gold', 'telegram_labeled_400', 'telegram_llm_labeled_150']:
+for k in ['val', 'test', 'gold', 'telegram_llm_labeled_150']:
     rows = SPLITS[k]
     if not rows: continue
-    p = predict(rows); y = [r['primary_label'] for r in rows]
+    pr = predict_proba(rows)
+    p = decide(pr, THRESH) if k.startswith('telegram') else [LABELS[i] for i in pr.argmax(1)]
+    y = [r['primary_label'] for r in rows]
     RESULTS[k] = metrics_v2.report(y, p, [r['text'] for r in rows], [bool(r.get('is_disinformation')) for r in rows], k)
-    m = RESULTS[k]; print(f"{k:22s} macroF1={m['macro_f1_present']} CI={m['macro_f1_95ci']} acc={m['accuracy']} majority={m['majority_baseline_acc']} is-English-rule(bal.acc)={m['is_english_rule_balanced_acc']} trustworthy={m['split_is_trustworthy']}")
+    tp = sum(a != 10 and b != 10 for a, b in zip(y, p)); fl = sum(b != 10 for b in p); po = sum(a != 10 for a in y)
+    RESULTS[k].update(flag_precision=round(tp / max(fl, 1), 3), flag_recall=round(tp / max(po, 1), 3), flagged=fl, positives=po, threshold=THRESH if k.startswith('telegram') else None)
+    m = RESULTS[k]; print(f"{k:26s} macroF1={m['macro_f1_present']} CI={m['macro_f1_95ci']} acc={m['accuracy']} majority={m['majority_baseline_acc']} | flagged {fl}/{len(rows)} positives {po} precision={m['flag_precision']} recall={m['flag_recall']} | trustworthy={m['split_is_trustworthy']}")
 print('Merged into class 13 because <50 training rows:', [7, 11, 12])""")
 
 md("## 6. Export (download and place in `ml/models/transformer_v2/`)")
 code("""json.dump({'labels': LABELS, 'merged_into_13': [7, 11, 12], 'unsupported': UNSUPPORTED, 'base_model': MODEL, 'max_len': MAXLEN, 'seed': SEED,
-           'metrics': RESULTS, 'train_counts': {str(k): v for k, v in cnt.items()},
+           'alert_threshold': THRESH, 'metrics': RESULTS, 'train_counts': {str(k): v for k, v in cnt.items()},
            'note': 'English disinformation rows were machine-translated (MarianMT). Telegram metrics are the honest ones.'},
           open('best/scamguard_meta.json', 'w'), indent=2)
 !zip -qr transformer_v2.zip best

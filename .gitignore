@@ -73,3 +73,6 @@ Thumbs.db
 
 # Colab upload bundle (built by ml/scripts/pack_colab_data.py)
 ml/colab_upload/
+
+# Raw collected Telegram posts used for local labelling (regenerate from the collector DB)
+ml/data/labeling/telegram_extra_770.json

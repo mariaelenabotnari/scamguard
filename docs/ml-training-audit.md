@@ -101,3 +101,5 @@ Current CPU models (partly translated training data) on this set, binary "is it 
 That is not usable yet: precision is low because the benign class is under-represented in training for this style (Telegram news posts), and recall is limited. Re-run after the full Colab training.
 
 Caveats: this is a single LLM annotator, not humans and not inter-annotator checked. Keep it as an evaluation set only (never train on it) and have a person re-check the 9 positives and borderline political-criticism posts.
+
+Note: `ml/data/labeling/telegram_extra_770.json` is a local export of collected posts and is git-ignored. To recreate it, export all messages from `backend/scamguard.db` (>= 25 characters, not deleted) except the ids in the blind set, ordered by message id; `apply_extra_labels.py` labels by that row order.
