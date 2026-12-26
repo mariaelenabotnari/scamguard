@@ -60,3 +60,30 @@ Remaining caveats: the real Telethon backfill caps at 1,000 messages per call, a
 2. Run the Colab notebook, compare Telegram macro-F1 against the 0.26 baseline.
 3. Collect real class 7, 11 and 12 examples (Transnistria, bank panic, mobilisation) from fact-check sites and channels; until then, treat those classes as rule-based only.
 4. Replace the generated-eval quality-gate table in the README with Telegram-based numbers.
+
+## 6. Improvements implemented (v2 pipeline)
+
+| Goal | What was done | Files |
+|---|---|---|
+| More data | v1 stopped at 4,500 EUvsDisinfo rows; v2 uses all usable ones. Pool grew from 5,794 to about 12,000 rows (train about 9,700 after the split). Benign share fell from 42% to about 26%. | `ml/scripts/build_v2_dataset.py` |
+| Language-matched text | English rows tagged `ro`/`ru` are machine-translated (MarianMT). The script is resumable; a CPU does about 0.3 rows/s, so the bulk of about 8,400 rows is translated in the Colab notebook on a GPU. | `ml/scripts/translate_english_rows.py`, notebook |
+| Better labels | Every row has `label_quality` (`human`, `editorial`, `topic_proxy`), `label_verified` is true only for human labels, classes with fewer than 50 training rows (7, 11, 12) are merged into 13 with `original_label` kept, exact duplicates and any overlap with gold/Telegram eval texts are removed, splits are by group hash. | same |
+| Better metrics | macro-F1 over present classes with 95% bootstrap CI, majority baseline, per-class P/R/F1, expected calibration error, and a `split_is_trustworthy` flag that fails any split where "is English" predicts disinformation at 80% or more. | `ml/scripts/metrics_v2.py` (+ tests) |
+| Better models | TF-IDF (word+char) LR, frozen multilingual MiniLM LR and their average on CPU; `xlm-roberta-base` fine-tune with class weights and early stopping on GPU. | `ml/scripts/train_v2_models.py`, notebook |
+
+Things that do **not** exist, and so were not added: the "Russian propaganda" Kaggle subset is English text; EUvsDisinfo has only 15, 92 and 20 rows touching classes 7, 11 and 12 across all its 9,075 rows; the Hugging Face search found no Romanian/Moldovan disinformation dataset. Real data for those three classes has to come from collection and human labelling.
+
+## 7. First v2 results (CPU run, only about 1,100 of about 9,500 English rows translated)
+
+Run with `python ml/scripts/train_v2_models.py`; full numbers in `ml/reports/v2_model_comparison.json`. macro-F1 over present classes, 95% bootstrap CI. Train used only the rows translated so far, so this is a smoke test of the pipeline, not the final model.
+
+| model | val | test | gold (templates) | Telegram 400 (weak labels) |
+|---|---|---|---|---|
+| TF-IDF word+char LR | 0.62 | 0.43 | 0.28 | 0.09 |
+| frozen MiniLM LR | 0.50 | 0.42 | 0.53 | 0.15 |
+| average of both | 0.61 | 0.46 | 0.44 | 0.14 |
+
+Reading it honestly:
+- No split fails the shortcut gate any more, but val/test are still machine-translated claims, so they are optimistic.
+- The frozen multilingual encoder beats TF-IDF where text style differs from training (gold, Telegram). That supports the fine-tuned XLM-R path.
+- Real Telegram macro-F1 is 0.09 to 0.15 with wide CIs (400 rows from 2 channels, keyword-generated labels, classes 4/5/8 absent). It did not improve over v1, as expected from partial translation. **Nothing here shows the model is production quality on Telegram.** The decisive steps are the full Colab run and human labels on `telegram_blind_batch.csv`.

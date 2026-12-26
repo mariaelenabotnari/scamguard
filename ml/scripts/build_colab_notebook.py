@@ -15,8 +15,8 @@ This notebook (1) proves that, (2) machine-translates the English disinformation
 (MarianMT) so classes share the same languages, (3) fine-tunes `xlm-roberta-base` with class weights and early stopping,
 and (4) reports metrics on the only **honest** test sets: `gold` and the hand-labelled Telegram set.
 
-**Runtime:** Runtime > Change runtime type > GPU (T4 is enough, about 25 to 40 minutes).
-**Input:** `scamguard_ml_data.zip` built locally with `python ml/scripts/pack_colab_data.py` (upload it when asked).
+**Runtime:** Runtime > Change runtime type > GPU (T4 is enough, about 40 to 60 minutes because about 8,000 rows are translated).
+**Input:** `scamguard_ml_data.zip` built locally with `python ml/scripts/build_v2_dataset.py` then `python ml/scripts/pack_colab_data.py` (upload it when asked).
 **Caveat:** translated text is still not real Telegram text. Treat results on `telegram_labeled_400` as the truth.""")
 
 code("""!pip install -q "transformers>=4.40" accelerate sentencepiece sacremoses scikit-learn pyyaml""")
@@ -32,39 +32,23 @@ with zipfile.ZipFile('scamguard_ml_data.zip') as z:
     z.extractall('.')
 import sys; sys.path.insert(0, '.')
 import audit_language_confound as audit
+import metrics_v2
 
 def load(name):
     p = Path('data') / f'{name}.jsonl'
     return [json.loads(l) for l in p.open(encoding='utf-8') if l.strip()] if p.exists() else []
 
-RAW = {n: load(n) for n in ['train', 'val', 'test', 'gold', 'telegram_labeled_400']}
-print({k: len(v) for k, v in RAW.items()})""")
+POOL = load('pool_all')                         # v2 pool: every row has split/primary_label/label_quality; some need translation
+CACHE = {r['id']: r for r in load('translations')}   # translations already done locally
+EVAL = {n: load(n) for n in ['gold', 'telegram_labeled_400']}
+print(len(POOL), 'pool rows;', sum(r.get('needs_translation', False) for r in POOL), 'need translation;', len(CACHE), 'cached')""")
 
-md("## 1. Prove the confound (expect 'is-English rule' accuracy near 1.00 on train/val/test, low on gold/Telegram)")
-code("""for name, rows in RAW.items():
-    if rows:
-        r = audit.audit_split(rows)
-        print(f"{name:22s} EN-share disinfo={r['english_share_of_disinformation']:.2f} benign={r['english_share_of_benign']:.2f}"
-              f"  is-English rule acc={r['is_english_rule_binary_accuracy']:.2f}  dup texts={r['duplicate_texts']}")""")
+md("## 1. Audit (v1 shortcut) and what the v2 pool looks like")
+code("""print(Counter((r['split'], r['primary_label']) for r in POOL if r['split'] == 'train'))
+print(Counter(r['label_quality'] for r in POOL))
+print('Rows by detected language of the *current* text:', Counter(audit.detect_language(r['text']) for r in POOL))""")
 
-md("## 2. Clean: drop exact duplicates (within and across splits, train loses) and mark which rows are English")
-code("""def clean(rows):
-    seen, out = set(), []
-    for r in rows:
-        k = re.sub(r'\\s+', ' ', r['text']).strip().lower()
-        if len(k) < 20 or k in seen: continue
-        seen.add(k); out.append(dict(r))
-    return out
-
-SPLITS = {}
-blocked = set()
-for name in ['gold', 'telegram_labeled_400', 'test', 'val', 'train']:   # eval sets claim texts first, train last
-    rows = [r for r in clean(RAW[name]) if re.sub(r'\\s+', ' ', r['text']).strip().lower() not in blocked]
-    blocked |= {re.sub(r'\\s+', ' ', r['text']).strip().lower() for r in rows}
-    SPLITS[name] = rows
-print({k: len(v) for k, v in SPLITS.items()})""")
-
-md("""## 3. Translate English rows into their tagged language (MarianMT)
+md("""## 2. Translate English rows into their tagged language (MarianMT)
 Rows detected as English but tagged `ro`/`ru` become real Romanian/Russian text. Labels and split membership are unchanged,
 so there is no leakage. Originals are kept in `text_en`.""")
 code("""import torch
@@ -90,18 +74,22 @@ def translate(texts, lang, bs=24):
     return res
 
 t0 = time.time()
-for name in ['train', 'val', 'test']:
-    rows = SPLITS[name]
-    for lang in ['ro', 'ru']:
-        todo = [r for r in rows if audit.detect_language(r['text']) == 'en' and r.get('language') == lang]
-        if not todo: continue
-        tr = translate([r['text'] for r in todo], lang)
-        for r, t in zip(todo, tr):
-            r['text_en'], r['text'], r['translated'] = r['text'], t, True
-    print(name, 'translated', sum(1 for r in rows if r.get('translated')), f'({time.time()-t0:.0f}s)')
+for r in POOL:                                   # apply cached translations first
+    if r.get('needs_translation') and r['id'] in CACHE:
+        r['text_en'], r['text'], r['translated'], r['needs_translation'] = r['text'], CACHE[r['id']]['text_tr'], True, False
+for lang in ['ro', 'ru']:
+    todo = [r for r in POOL if r.get('needs_translation') and r.get('language') == lang]
+    print(lang, 'translating', len(todo), 'rows')
+    if not todo: continue
+    tr = translate([r['text'][:700] for r in todo], lang)
+    for r, t in zip(todo, tr):
+        r['text_en'], r['text'], r['translated'], r['needs_translation'] = r['text'], t, True, False
+    print(lang, f'done ({time.time()-t0:.0f}s)')
+SPLITS = {n: [r for r in POOL if r['split'] == n and not r.get('needs_translation')] for n in ['train', 'val', 'test']}
+SPLITS.update(EVAL)
 for name in ['train', 'val', 'test']:
     r = audit.audit_split(SPLITS[name])
-    print(name, 'EN-share disinfo after translation:', r['english_share_of_disinformation'], '| is-English rule acc:', r['is_english_rule_binary_accuracy'])
+    print(name, len(SPLITS[name]), 'EN-share disinfo after translation:', r['english_share_of_disinformation'], '| is-English rule acc:', r['is_english_rule_binary_accuracy'])
 print(SPLITS['train'][0]['text'][:300])""")
 
 md("""## 4. Train `xlm-roberta-base` (class-weighted, early stopping on validation macro-F1)
@@ -172,16 +160,17 @@ model = AutoModelForSequenceClassification.from_pretrained('best').to(dev)""")
 md("""## 5. Honest evaluation
 `val`/`test` are now translated text and **still synthetic**. `gold` and `telegram_labeled_400` are what matter.
 Do not compare these numbers to the v1 reports: those measured "is it English?".""")
-code("""RESULTS = {k: score(SPLITS[k]) for k in ['val', 'test', 'gold', 'telegram_labeled_400']}
-for k, v in RESULTS.items(): print(f'{k:22s}', v)
-tg = SPLITS['telegram_labeled_400']
-if tg:
-    y = [r['primary_label'] for r in tg]; p = predict(tg)
-    print(classification_report(y, p, labels=sorted(set(y)), zero_division=0))
-print('Unsupported (too few training rows):', UNSUPPORTED)""")
+code("""RESULTS = {}
+for k in ['val', 'test', 'gold', 'telegram_labeled_400']:
+    rows = SPLITS[k]
+    if not rows: continue
+    p = predict(rows); y = [r['primary_label'] for r in rows]
+    RESULTS[k] = metrics_v2.report(y, p, [r['text'] for r in rows], [bool(r.get('is_disinformation')) for r in rows], k)
+    m = RESULTS[k]; print(f"{k:22s} macroF1={m['macro_f1_present']} CI={m['macro_f1_95ci']} acc={m['accuracy']} majority={m['majority_baseline_acc']} is-English-rule(bal.acc)={m['is_english_rule_balanced_acc']} trustworthy={m['split_is_trustworthy']}")
+print('Merged into class 13 because <50 training rows:', [7, 11, 12])""")
 
 md("## 6. Export (download and place in `ml/models/transformer_v2/`)")
-code("""json.dump({'labels': LABELS, 'unsupported': UNSUPPORTED, 'base_model': MODEL, 'max_len': MAXLEN, 'seed': SEED,
+code("""json.dump({'labels': LABELS, 'merged_into_13': [7, 11, 12], 'unsupported': UNSUPPORTED, 'base_model': MODEL, 'max_len': MAXLEN, 'seed': SEED,
            'metrics': RESULTS, 'train_counts': {str(k): v for k, v in cnt.items()},
            'note': 'English disinformation rows were machine-translated (MarianMT). Telegram metrics are the honest ones.'},
           open('best/scamguard_meta.json', 'w'), indent=2)

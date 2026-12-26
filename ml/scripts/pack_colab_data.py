@@ -11,7 +11,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SPLITS = ["train", "val", "test", "gold", "telegram_labeled_400", "telegram_train", "telegram_test"]
+SPLITS = ["pool_all", "translations", "gold", "telegram_labeled_400"]  # v2 files; build with build_v2_dataset.py
 
 
 def main() -> None:
@@ -22,13 +22,14 @@ def main() -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
         for name in SPLITS:
-            p = ROOT / "data" / "processed" / "v1" / f"{name}.jsonl"
+            p = ROOT / "data" / "processed" / "v2" / f"{name}.jsonl"
             if p.exists():
                 zf.write(p, f"data/{name}.jsonl")
                 print("added", name)
             else:
                 print("missing (skipped)", name)
         zf.write(ROOT / "scripts" / "audit_language_confound.py", "audit_language_confound.py")
+        zf.write(ROOT / "scripts" / "metrics_v2.py", "metrics_v2.py")
         zf.write(ROOT / "scripts" / "label_map.yaml", "label_map.yaml")
     print(f"wrote {out} ({out.stat().st_size / 1e6:.1f} MB)")
 
