@@ -551,12 +551,12 @@ class ScoringService(IScoringService):
         cluster_rows = conn.execute(
             """
             SELECT c.id, c.headline_summary, c.narrative_category,
-                   MIN(m.posted_at) AS channel_posted_at,
+                   COALESCE(MIN(m.posted_at), c.first_posted_at) AS channel_posted_at,
                    MIN(cm.delay_seconds) AS channel_delay_seconds,
                    MAX(cm.similarity_to_centroid) AS channel_similarity
             FROM cluster_messages cm
             JOIN clusters c ON c.id = cm.cluster_id
-            JOIN messages m ON m.id = cm.message_id
+            LEFT JOIN messages m ON m.id = cm.message_id
             WHERE cm.channel_id = ? OR cm.channel_id = ?
             GROUP BY c.id
             ORDER BY channel_posted_at DESC
