@@ -115,6 +115,7 @@ def get_clustering_service(db_manager: DatabaseDep) -> IClusteringService:
         param_repo=param_repo,
         similarity_service=similarity_service,
         narrative_classifier=narrative_classifier,
+        max_span_minutes=get_settings().cluster_max_span_minutes,
     )
 
 

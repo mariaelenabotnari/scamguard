@@ -21,6 +21,40 @@ from app.services.narrative_classifier_service import INarrativeClassifierServic
 from app.services.similarity_service import ISimilarityService
 
 
+# Newest messages analysed per run. Pair detection stops early on the time window,
+# so this can be much larger than the old 1000 without scanning the whole archive.
+MAX_ANALYSED_MESSAGES = 5000
+DEFAULT_MAX_CLUSTER_SPAN_MINUTES = 1440
+
+
+def message_match_score(
+    message_id: str,
+    anchor_id: str,
+    member_ids: set[str],
+    pair_sims: dict[tuple[str, str], float],
+    fallback: float,
+) -> float:
+    """How closely one post matches the group: its own similarity to the first post,
+    else its average over the posts it was directly matched with, else the group average."""
+    if message_id == anchor_id:
+        return 1.0
+
+    def pair(a: str, b: str) -> tuple[str, str]:
+        return (a, b) if a < b else (b, a)
+
+    direct = pair_sims.get(pair(message_id, anchor_id))
+    if direct is not None:
+        return round(direct, 4)
+    others = [
+        pair_sims[pair(message_id, other)]
+        for other in member_ids
+        if other != message_id and pair(message_id, other) in pair_sims
+    ]
+    if others:
+        return round(sum(others) / len(others), 4)
+    return fallback
+
+
 def _parse_iso_seconds(iso_str: str) -> int:
     cleaned = iso_str.strip().replace("Z", "+00:00")
     try:
@@ -73,7 +107,9 @@ class ClusteringService:
         param_repo: IParameterRepository,
         similarity_service: ISimilarityService,
         narrative_classifier: INarrativeClassifierService | None = None,
+        max_span_minutes: int = DEFAULT_MAX_CLUSTER_SPAN_MINUTES,
     ) -> None:
+        self._max_span_minutes = max_span_minutes
         self._message_repo = message_repo
         self._cluster_repo = cluster_repo
         self._param_repo = param_repo
@@ -95,7 +131,7 @@ class ClusteringService:
             time_window_minutes if time_window_minutes is not None else params.time_window_minutes
         )
 
-        messages = self._message_repo.list_messages(limit=1000)
+        messages = self._message_repo.list_messages(limit=MAX_ANALYSED_MESSAGES)
         msg_by_id: dict[str, StoredMessageDto] = {m.id: m for m in messages}
 
         edges = self._similarity.detect_similar_pairs(
@@ -109,7 +145,7 @@ class ClusteringService:
             edges=edges,
             msg_by_id=msg_by_id,
             min_similarity_cut=0.75,
-            max_time_span_minutes=180,
+            max_time_span_minutes=self._max_span_minutes,
         )
         clusters: list[ClusterDetailDto] = []
 
@@ -135,6 +171,14 @@ class ClusteringService:
                 if comp_edges
                 else 1.0
             )
+            pair_sims: dict[tuple[str, str], float] = {}
+            for e in comp_edges:
+                key = (
+                    (e.source_message_id, e.target_message_id)
+                    if e.source_message_id < e.target_message_id
+                    else (e.target_message_id, e.source_message_id)
+                )
+                pair_sims[key] = max(pair_sims.get(key, 0.0), e.similarity_score)
 
             first_msg = comp_messages[0]
             last_msg = comp_messages[-1]
@@ -181,7 +225,9 @@ class ClusteringService:
                         title=m.channel_id,
                         postedAt=m.posted_at,
                         delaySeconds=delay_sec,
-                        similarityScore=avg_sim if m.id != first_msg.id else 1.0,
+                        similarityScore=message_match_score(
+                            m.id, first_msg.id, comp_msg_ids, pair_sims, avg_sim
+                        ),
                         isDeleted=m.is_deleted_at_source,
                         rawText=m.raw_text,
                         normalisedText=m.normalised_text,

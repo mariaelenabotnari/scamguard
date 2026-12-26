@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     telegram_phone: str | None = None
     telegram_session_path: str = "./sessions/scamguard_collector"
     collection_interval_minutes: int = 10
+    cluster_max_span_minutes: int = 1440
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

@@ -565,6 +565,8 @@ class SimilarityService:
 
                 ts_b = _parse_iso_seconds(msg_b.posted_at)
                 time_diff = abs(ts_b - ts_a)
+                if ts_b - ts_a > max_delta_sec:
+                    break  # sorted by time: every later message is even further away
                 if time_diff > max_delta_sec:
                     continue
 

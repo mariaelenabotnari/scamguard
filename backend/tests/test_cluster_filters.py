@@ -62,3 +62,16 @@ def test_channel_filter_keeps_clusters_but_shows_all_participants() -> None:
     assert {p.channel_id for p in only_ch1[0].participants} == {"ch-1", "ch-2"}
     assert cluster_repo.list_clusters(channel_ids=["ch-1"], days=1)[0].id == only_ch1[0].id
     assert cluster_repo.list_clusters(channel_ids=["ch-3"], days=7) == []
+
+
+def test_each_post_gets_its_own_match_score() -> None:
+    from app.services.clustering_service import message_match_score
+
+    sims = {("a", "b"): 0.97, ("b", "c"): 0.81}
+    members = {"a", "b", "c"}
+    assert message_match_score("a", "a", members, sims, 0.9) == 1.0
+    assert message_match_score("b", "a", members, sims, 0.9) == 0.97
+    # c was never matched with the first post: use what it was matched with
+    assert message_match_score("c", "a", members, sims, 0.9) == 0.81
+    # no direct evidence at all: fall back to the group average
+    assert message_match_score("d", "a", members | {"d"}, sims, 0.9) == 0.9
