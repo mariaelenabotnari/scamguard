@@ -1,20 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type {
-  SupportedLocale,
-  TimeRangeOption,
-  UserProfileSummaryDto,
-} from '../../dtos/layout.dto';
+import type { UserProfileSummaryDto } from '../../dtos/layout.dto';
 import { Icon } from '../ui';
 
 export interface TopbarProps {
   searchQuery: string;
   onSearchChange: (value: string) => void;
   onSearchSubmit: (query: string) => void;
-  lastCollectionLabel: string;
-  selectedRange: TimeRangeOption;
-  onRangeChange: (range: TimeRangeOption) => void;
-  locale: SupportedLocale;
-  onLocaleChange: (locale: SupportedLocale) => void;
   unreadAlertsCount: number;
   user?: UserProfileSummaryDto;
   onSignOut?: () => void;
@@ -22,18 +13,10 @@ export interface TopbarProps {
   onOpenAlerts?: () => void;
 }
 
-const LOCALES: readonly SupportedLocale[] = ['EN', 'RO', 'RU'];
-const RANGES: readonly TimeRangeOption[] = ['24h', '7d', '30d'];
-
 export function Topbar({
   searchQuery,
   onSearchChange,
   onSearchSubmit,
-  lastCollectionLabel,
-  selectedRange,
-  onRangeChange,
-  locale,
-  onLocaleChange,
   unreadAlertsCount,
   user,
   onSignOut,
@@ -56,12 +39,6 @@ export function Topbar({
   const handleFormSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     onSearchSubmit(searchQuery);
-  };
-
-  const handleCycleLocale = () => {
-    const currentIndex = LOCALES.indexOf(locale);
-    const nextLocale = LOCALES[(currentIndex + 1) % LOCALES.length];
-    onLocaleChange(nextLocale);
   };
 
   return (
@@ -94,41 +71,8 @@ export function Topbar({
         </form>
       </div>
 
-      {/* Right Controls: Global Range, Language Switcher, Alerts Bell, User Menu */}
+      {/* Right Controls: Alerts Bell, User Menu */}
       <div className="flex items-center gap-3">
-        {/* Global Date Range */}
-        <div className="flex items-center gap-2.5 rounded-badge bg-surface-card px-3.5 py-2 shadow-card">
-          <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-brand-700 text-white">
-            <Icon name="clock" className="text-[10px]" />
-          </span>
-          <span className="hidden text-[11px] font-medium text-ink-muted sm:inline">
-            {lastCollectionLabel}
-          </span>
-          <select
-            aria-label="Analysis time range"
-            value={selectedRange}
-            onChange={(e) => onRangeChange(e.target.value as TimeRangeOption)}
-            className="cursor-pointer rounded-md bg-surface-muted px-2 py-0.5 text-[11px] font-bold text-ink-primary focus:outline-none"
-          >
-            {RANGES.map((range) => (
-              <option key={range} value={range}>
-                {range}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Language Switch */}
-        <button
-          type="button"
-          onClick={handleCycleLocale}
-          aria-label={`Switch language (current: ${locale})`}
-          className="inline-flex items-center gap-1.5 rounded-badge bg-surface-card px-2.5 py-2 text-xs font-semibold text-ink-muted shadow-card transition-colors hover:text-ink-primary"
-        >
-          <span>{locale}</span>
-          <Icon name="chevron-down" className="text-[10px]" />
-        </button>
-
         {/* Alerts Bell */}
         <button
           type="button"

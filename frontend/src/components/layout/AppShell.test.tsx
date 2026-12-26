@@ -39,7 +39,7 @@ describe('AppShell Layout (Sidebar, Topbar, Full Width)', () => {
     expect(screen.getByRole('menuitem', { name: /sign out/i })).toBeInTheDocument();
   });
 
-  it('supports sidebar collapse, locale cycling, range selection, and mobile drawer toggle', () => {
+  it('supports sidebar collapse and mobile drawer toggle', () => {
     render(
       <MemoryRouter initialEntries={['/']}>
         <AppRoutes />
@@ -50,17 +50,6 @@ describe('AppShell Layout (Sidebar, Topbar, Full Width)', () => {
     const collapseBtn = screen.getByRole('button', { name: /collapse sidebar/i });
     fireEvent.click(collapseBtn);
     expect(screen.getByRole('button', { name: /expand sidebar/i })).toBeInTheDocument();
-
-    // Cycle language EN -> RO -> RU
-    const localeBtn = screen.getByRole('button', { name: /switch language/i });
-    expect(localeBtn).toHaveTextContent('EN');
-    fireEvent.click(localeBtn);
-    expect(localeBtn).toHaveTextContent('RO');
-
-    // Change time range
-    const rangeSelect = screen.getByLabelText(/analysis time range/i);
-    fireEvent.change(rangeSelect, { target: { value: '30d' } });
-    expect(rangeSelect).toHaveValue('30d');
 
     // Open and close mobile drawer
     const openMenuBtn = screen.getByRole('button', { name: /open navigation menu/i });
