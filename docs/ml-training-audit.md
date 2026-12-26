@@ -87,3 +87,17 @@ Reading it honestly:
 - No split fails the shortcut gate any more, but val/test are still machine-translated claims, so they are optimistic.
 - The frozen multilingual encoder beats TF-IDF where text style differs from training (gold, Telegram). That supports the fine-tuned XLM-R path.
 - Real Telegram macro-F1 is 0.09 to 0.15 with wide CIs (400 rows from 2 channels, keyword-generated labels, classes 4/5/8 absent). It did not improve over v1, as expected from partial translation. **Nothing here shows the model is production quality on Telegram.** The decisive steps are the full Colab run and human labels on `telegram_blind_batch.csv`.
+
+## 8. Claude-annotated Telegram set (150 posts)
+
+`ml/scripts/apply_claude_labels.py` labels the 150 real posts in `ml/data/labeling/telegram_blind_batch.csv` (output `ml/data/processed/v2/telegram_llm_labeled_150.jsonl`, plus `telegram_blind_batch.llm_labels.csv`). One annotator (Claude), `label_method=llm_annotated`, `label_verified=False`. Rule: a narrative class only when the post itself advances that narrative; news reports (including about wars, protests, prices), ordinary political criticism, promos and noise are benign (10).
+
+Result: 141 benign and 9 narrative posts (classes 1, 2, 4, 7 and 12; the 2 posts for 12 would be merged into 13 for training). So real prevalence in these two channels is about 6%, and only 9 positives means any metric here has a very wide error bar.
+
+Current CPU models (partly translated training data) on this set, binary "is it a narrative post":
+- TF-IDF LR flags 0 of 150 (recall 0/9).
+- Frozen MiniLM LR flags 45, catching 4 of 9 (precision 9%, recall 44%). Raising the threshold to 0.85 flags 18 and catches 2.
+
+That is not usable yet: precision is low because the benign class is under-represented in training for this style (Telegram news posts), and recall is limited. Re-run after the full Colab training.
+
+Caveats: this is a single LLM annotator, not humans and not inter-annotator checked. Keep it as an evaluation set only (never train on it) and have a person re-check the 9 positives and borderline political-criticism posts.
