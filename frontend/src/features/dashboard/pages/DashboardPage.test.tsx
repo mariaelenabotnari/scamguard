@@ -98,6 +98,7 @@ describe('DashboardPage (follow channels, pick a period, see flagged messages)',
     renderPage(makeChannelService([]), clusters);
 
     expect(await screen.findByText('No channels yet')).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /add channels/i }).length).toBeGreaterThan(0);
     expect(clusters.getClusters).not.toHaveBeenCalled();
   });
 
@@ -106,30 +107,16 @@ describe('DashboardPage (follow channels, pick a period, see flagged messages)',
     expect(await screen.findByText('Nothing flagged')).toBeInTheDocument();
   });
 
-  it('rejects an invalid handle and adds a valid one', async () => {
-    const channels = makeChannelService(MOCK_WATCHLIST_CHANNELS);
-    renderPage(channels, makeClusterService(MOCK_CLUSTERS));
-    const input = await screen.findByLabelText(/add a telegram channel/i);
+  it('lists followed channels and links to the Channels page to manage them', async () => {
+    renderPage(makeChannelService(MOCK_WATCHLIST_CHANNELS), makeClusterService(MOCK_CLUSTERS));
 
-    fireEvent.change(input, { target: { value: 'nope' } });
-    fireEvent.click(screen.getByRole('button', { name: /^add$/i }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/@channel_name/i);
-
-    fireEvent.change(input, { target: { value: '@fresh_channel' } });
-    fireEvent.click(screen.getByRole('button', { name: /^add$/i }));
     const list = await screen.findByRole('list', { name: /followed channels/i });
-    await waitFor(() => expect(within(list).getByText('@fresh_channel')).toBeInTheDocument());
-  });
-
-  it('stops following a channel from its chip', async () => {
-    const channels = makeChannelService(MOCK_WATCHLIST_CHANNELS);
-    renderPage(channels, makeClusterService(MOCK_CLUSTERS));
-    const handle = MOCK_WATCHLIST_CHANNELS[0].handle;
-
-    fireEvent.click(await screen.findByRole('button', { name: `Stop following ${handle}` }));
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: `Stop following ${handle}` })).toBeNull(),
+    expect(within(list).getByText(MOCK_WATCHLIST_CHANNELS[0].handle)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /manage channels/i })).toHaveAttribute(
+      'href',
+      '/channels',
     );
-    expect(channels.removeWatchlistChannel).toHaveBeenCalledWith(MOCK_WATCHLIST_CHANNELS[0].id);
+    expect(screen.queryByLabelText(/add a telegram channel/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: /stop following/i })).toBeNull();
   });
 });

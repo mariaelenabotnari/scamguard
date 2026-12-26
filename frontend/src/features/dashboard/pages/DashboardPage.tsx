@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { AppShell } from '../../../components/layout';
 import { Button, Card, EmptyState, Icon, Skeleton } from '../../../components/ui';
 import type { WatchlistChannelDto } from '../../../dtos/channel.dto';
@@ -69,16 +70,6 @@ export function DashboardPage({
 
   const periodLabel = PERIOD_OPTIONS.find((p) => p.days === days)?.label ?? `${days} days`;
 
-  const handleAdd = async (handleOrUrl: string) => {
-    await channelsService.addWatchlistChannel({ handleOrUrl, title: '', language: 'RO' });
-    loadChannels();
-  };
-
-  const handleRemove = async (channel: WatchlistChannelDto) => {
-    await channelsService.removeWatchlistChannel(channel.id);
-    loadChannels();
-  };
-
   const handleRefresh = async () => {
     if (!authService.hasSession()) {
       setRefreshMessage('Sign in to fetch the newest posts from Telegram.');
@@ -116,7 +107,7 @@ export function DashboardPage({
             {channels === null && !channelsError ? (
               <Skeleton variant="block" className="h-24 w-full" />
             ) : (
-              <ChannelPicker channels={channels ?? []} onAdd={handleAdd} onRemove={handleRemove} />
+              <ChannelPicker channels={channels ?? []} />
             )}
             {channelsError ? (
               <p role="alert" className="mt-2 text-xs font-medium text-status-dangerText">
@@ -170,7 +161,15 @@ export function DashboardPage({
             <EmptyState
               icon="tower-broadcast"
               title="No channels yet"
-              description="Add at least one public Telegram channel above to start looking for repeated messages."
+              description="Add at least one public Telegram channel on the Channels page to start looking for repeated messages."
+              action={
+                <Link
+                  to="/channels"
+                  className="inline-flex h-8 items-center rounded-lg bg-brand-700 px-3 text-xs font-semibold text-white hover:bg-brand-800"
+                >
+                  Add channels
+                </Link>
+              }
             />
           ) : isLoading ? (
             <div aria-label="Loading flagged messages" className="space-y-4">
