@@ -40,7 +40,7 @@ def load(name):
 
 POOL = load('pool_all')                         # v2 pool: every row has split/primary_label/label_quality; some need translation
 CACHE = {r['id']: r for r in load('translations')}   # translations already done locally
-EVAL = {n: load(n) for n in ['gold', 'telegram_labeled_400']}
+EVAL = {n: load(n) for n in ['gold', 'telegram_labeled_400', 'telegram_llm_labeled_150']}
 print(len(POOL), 'pool rows;', sum(r.get('needs_translation', False) for r in POOL), 'need translation;', len(CACHE), 'cached')""")
 
 md("## 1. Audit (v1 shortcut) and what the v2 pool looks like")
@@ -161,7 +161,7 @@ md("""## 5. Honest evaluation
 `val`/`test` are now translated text and **still synthetic**. `gold` and `telegram_labeled_400` are what matter.
 Do not compare these numbers to the v1 reports: those measured "is it English?".""")
 code("""RESULTS = {}
-for k in ['val', 'test', 'gold', 'telegram_labeled_400']:
+for k in ['val', 'test', 'gold', 'telegram_labeled_400', 'telegram_llm_labeled_150']:
     rows = SPLITS[k]
     if not rows: continue
     p = predict(rows); y = [r['primary_label'] for r in rows]
