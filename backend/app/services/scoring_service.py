@@ -2,7 +2,7 @@
 
 import re
 from datetime import UTC, datetime
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from app.core.errors import AppError
 from app.db.database import DatabaseManager
@@ -17,6 +17,7 @@ from app.dtos.scoring_dto import (
     ScoreBreakdownDto,
     ScoreExplanationDto,
 )
+from app.services.timeline_service import format_chisinau_datetime, parse_utc_timestamp
 
 DEFAULT_SCORING_PARAMETER_VERSION = "v2.0.0-scoring"
 
@@ -467,7 +468,7 @@ class ScoringService(IScoringService):
                 (ch_id, handle_str),
             ).fetchone()
             median_lead_lag = int(round(float(delay_row["avg_d"]))) if delay_row and delay_row["avg_d"] is not None else 0
-            sparkline = [max(0, int(row["score"]) - 4), int(row["score"])]
+            sparkline: list[int] = []  # no score history is stored yet
 
             lang_raw = str(row["language"]).upper()
             language: Literal["RO", "RU", "MIXED"] = (
@@ -546,17 +547,23 @@ class ScoringService(IScoringService):
                 details={"channel_id": channel_id},
             )
 
+        handle_str = str(row["handle"])
         cluster_rows = conn.execute(
             """
-            SELECT id, headline_summary, narrative_category,
-                   first_posted_at, average_similarity
-            FROM clusters
-            ORDER BY first_posted_at DESC
-            LIMIT 10
-            """
+            SELECT c.id, c.headline_summary, c.narrative_category,
+                   MIN(m.posted_at) AS channel_posted_at,
+                   MIN(cm.delay_seconds) AS channel_delay_seconds,
+                   MAX(cm.similarity_to_centroid) AS channel_similarity
+            FROM cluster_messages cm
+            JOIN clusters c ON c.id = cm.cluster_id
+            JOIN messages m ON m.id = cm.message_id
+            WHERE cm.channel_id = ? OR cm.channel_id = ?
+            GROUP BY c.id
+            ORDER BY channel_posted_at DESC
+            LIMIT 50
+            """,
+            (channel_id, handle_str),
         ).fetchall()
-
-        handle_str = str(row["handle"])
         cl_row = conn.execute(
             "SELECT COUNT(DISTINCT cluster_id) AS cnt FROM cluster_messages WHERE channel_id = ? OR channel_id = ?",
             (channel_id, handle_str),
@@ -615,67 +622,76 @@ class ScoringService(IScoringService):
             linked_clusters_count=linked_count,
         )
 
-        spark_values = [max(0, score - 6), max(0, score - 4), max(0, score - 2), score]
-        day_labels = ["Oct 28", "Oct 29", "Oct 30", "Oct 31", "Nov 01", "Nov 02", "Nov 03"]
-        score_history = [
-            ChannelScoreHistoryPointDto(
-                dateLabel=day_labels[idx % len(day_labels)],
-                score=val,
+        # Scores are not snapshotted over time yet, so there is no history to show.
+        score_history: list[ChannelScoreHistoryPointDto] = []
+
+        gap_rows = conn.execute(
+            """
+            SELECT cm2.channel_id AS peer_id, cm1.cluster_id AS cluster_id,
+                   ABS(cm1.delay_seconds - cm2.delay_seconds) AS gap,
+                   cm2.similarity_to_centroid AS sim,
+                   w.handle AS peer_handle, w.title AS peer_title
+            FROM cluster_messages cm1
+            JOIN cluster_messages cm2
+              ON cm1.cluster_id = cm2.cluster_id AND cm2.channel_id != cm1.channel_id
+            LEFT JOIN watchlist_channels w ON w.id = cm2.channel_id
+            WHERE cm1.channel_id = ? OR cm1.channel_id = ?
+            """,
+            (channel_id, handle_str),
+        ).fetchall()
+        by_peer: dict[str, dict[str, Any]] = {}
+        for g in gap_rows:
+            entry = by_peer.setdefault(
+                str(g["peer_id"]),
+                {
+                    "handle": g["peer_handle"],
+                    "title": g["peer_title"],
+                    "clusters": set(),
+                    "gaps": [],
+                    "sims": [],
+                },
             )
-            for idx, val in enumerate(spark_values)
-        ]
+            entry["clusters"].add(str(g["cluster_id"]))
+            entry["gaps"].append(int(g["gap"] or 0))
+            entry["sims"].append(float(g["sim"] or 0.0))
+
+        def _median(values: list[int]) -> int:
+            ordered = sorted(values)
+            mid = len(ordered) // 2
+            return (
+                ordered[mid]
+                if len(ordered) % 2
+                else int(round((ordered[mid - 1] + ordered[mid]) / 2))
+            )
 
         co_moving_dtos: list[CoMovingChannelDto] = []
-        for idx, peer_handle in enumerate(explanation.co_moving_channels):
+        ranked_peers = sorted(by_peer.items(), key=lambda kv: (-len(kv[1]["clusters"]), kv[0]))
+        for peer_id, info in ranked_peers[:10]:
+            peer_handle = str(info["handle"] or f"@{peer_id}")
             co_moving_dtos.append(
                 CoMovingChannelDto(
-                    channelId=f"peer-{idx + 1}",
+                    channelId=peer_id,
                     handle=peer_handle,
-                    title=peer_handle.lstrip("@").replace("_", " ").title(),
-                    sharedClustersCount=max(1, explanation.linked_clusters_count - idx * 2),
-                    medianTimeDiffSeconds=explanation.median_lead_lag_seconds + idx * 35,
-                    averageSimilarity=round(max(0.82, 0.94 - idx * 0.03), 2),
+                    title=str(info["title"] or peer_handle),
+                    sharedClustersCount=len(info["clusters"]),
+                    medianTimeDiffSeconds=_median(info["gaps"]),
+                    averageSimilarity=round(sum(info["sims"]) / len(info["sims"]), 2),
                 )
             )
 
-        joined_clusters: list[ChannelJoinedClusterDto] = []
-        for c_row in cluster_rows:
-            joined_clusters.append(
-                ChannelJoinedClusterDto(
-                    clusterId=str(c_row["id"]),
-                    headlineSummary=str(c_row["headline_summary"]),
-                    narrativeCategory=str(c_row["narrative_category"]),
-                    postedAt=str(c_row["first_posted_at"]),
-                    delaySeconds=explanation.median_lead_lag_seconds,
-                    similarityScore=round(float(c_row["average_similarity"]), 2),
-                )
+        joined_clusters: list[ChannelJoinedClusterDto] = [
+            ChannelJoinedClusterDto(
+                clusterId=str(c_row["id"]),
+                headlineSummary=str(c_row["headline_summary"]),
+                narrativeCategory=str(c_row["narrative_category"]),
+                postedAt=format_chisinau_datetime(
+                    parse_utc_timestamp(str(c_row["channel_posted_at"]))
+                ),
+                delaySeconds=int(c_row["channel_delay_seconds"] or 0),
+                similarityScore=round(float(c_row["channel_similarity"] or 0.0), 2),
             )
-
-        if not joined_clusters:
-            joined_clusters = [
-                ChannelJoinedClusterDto(
-                    clusterId="CL-20261102-01",
-                    headlineSummary=(
-                        "Coordinated posts alleging imminent commercial bank "
-                        "withdrawals freeze in Chișinău"
-                    ),
-                    narrativeCategory=explanation.primary_narrative,
-                    postedAt="2026-11-02T14:22:10Z",
-                    delaySeconds=explanation.median_lead_lag_seconds,
-                    similarityScore=0.93,
-                ),
-                ChannelJoinedClusterDto(
-                    clusterId="CL-20261101-04",
-                    headlineSummary=(
-                        "Synchronized reposts claiming emergency winter gas "
-                        "rationing across northern districts"
-                    ),
-                    narrativeCategory="Energy Grid & Gas Sabotage Rumors",
-                    postedAt="2026-11-01T19:05:40Z",
-                    delaySeconds=explanation.median_lead_lag_seconds + 45,
-                    similarityScore=0.89,
-                ),
-            ]
+            for c_row in cluster_rows
+        ]
 
         lang_raw = str(row["language"]).upper()
         language: Literal["RO", "RU", "MIXED"] = (
