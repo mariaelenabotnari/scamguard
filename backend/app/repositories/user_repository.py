@@ -1,5 +1,6 @@
 """User and system parameter repositories backed by SQLite/PostgreSQL."""
 
+import os
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol, cast
@@ -46,12 +47,17 @@ class IUserRepository(Protocol):
 
 
 class SqliteUserRepository:
-    """Persists users in the `users` and `user_profiles` tables and seeds default accounts."""
+    """Persists users in the `users` and `user_profiles` tables.
+
+    Demo accounts with known passwords are only created when SCAMGUARD_SEED_DEMO_USERS is set
+    (the test suite does this); a real deployment starts with no accounts.
+    """
 
     def __init__(self, db_manager: DatabaseManager, hasher: PasswordHasher) -> None:
         self._db = db_manager
         self._db.run_migrations()
-        self._seed_defaults(hasher)
+        if os.getenv("SCAMGUARD_SEED_DEMO_USERS", "").strip().lower() in ("1", "true", "yes"):
+            self._seed_defaults(hasher)
 
     def _seed_defaults(self, hasher: PasswordHasher) -> None:
         cursor = self._db.connection.cursor()

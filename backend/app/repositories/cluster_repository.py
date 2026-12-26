@@ -186,7 +186,7 @@ class SqliteClusterRepository:
             id=cluster_id,
             headlineSummary=str(mapping["headline_summary"]),
             narrativeCategory=str(mapping["narrative_category"]),
-            narrativeConfidence=0.92,
+            narrativeConfidence=self._load_narrative_confidence(cluster_id),
             channelsCount=int(str(mapping["channels_count"])),
             messagesCount=int(str(mapping["messages_count"])),
             windowMinutes=win_min,
@@ -200,6 +200,16 @@ class SqliteClusterRepository:
             participants=participants,
             parameterVersion=str(mapping["parameter_version"]),
         )
+
+    def _load_narrative_confidence(self, cluster_id: str) -> float | None:
+        """Confidence the classifier stored for this cluster, or None if it never ran."""
+        cursor = self._db.connection.cursor()
+        cursor.execute(
+            "SELECT confidence FROM narrative_predictions WHERE target_id = ? LIMIT 1",
+            (cluster_id,),
+        )
+        row = cursor.fetchone()
+        return float(cast(dict[str, object], row)["confidence"]) if row else None  # type: ignore[arg-type]
 
     def _load_cluster_participants(self, cluster_id: str) -> list[ClusterChannelParticipantDto]:
         cursor = self._db.connection.cursor()

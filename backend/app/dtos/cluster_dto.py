@@ -55,7 +55,7 @@ class ClusterSummaryDto(BaseModel):
     id: str
     headline_summary: str = Field(..., alias="headlineSummary")
     narrative_category: str = Field(..., alias="narrativeCategory")
-    narrative_confidence: float = Field(default=0.92, alias="narrativeConfidence")
+    narrative_confidence: float | None = Field(default=None, alias="narrativeConfidence")
     channels_count: int = Field(..., alias="channelsCount")
     messages_count: int = Field(..., alias="messagesCount")
     window_minutes: int = Field(..., alias="windowMinutes")

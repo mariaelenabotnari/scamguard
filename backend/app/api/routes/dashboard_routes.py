@@ -26,4 +26,5 @@ def get_shell_summary(
 ) -> ShellSummaryDto:
     user = auth_service.get_current_user(token) if token else None
     role = user.role if user else "visitor"
-    return dashboard_service.get_shell_summary(role=role)
+    full_name = user.full_name if user else None
+    return dashboard_service.get_shell_summary(role=role, full_name=full_name)
