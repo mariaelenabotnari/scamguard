@@ -1,0 +1,37 @@
+"""Packs the processed v1 splits plus the audit helper into one zip to upload to Google Colab / Drive.
+
+Usage: python ml/scripts/pack_colab_data.py [--out ml/colab_upload/scamguard_ml_data.zip]
+The zip is git-ignored (datasets are not committed). Contains only data rows already in ml/data/processed/v1.
+"""
+
+from __future__ import annotations
+
+import argparse
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SPLITS = ["train", "val", "test", "gold", "telegram_labeled_400", "telegram_train", "telegram_test"]
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=str(ROOT / "colab_upload" / "scamguard_ml_data.zip"))
+    args = ap.parse_args()
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+        for name in SPLITS:
+            p = ROOT / "data" / "processed" / "v1" / f"{name}.jsonl"
+            if p.exists():
+                zf.write(p, f"data/{name}.jsonl")
+                print("added", name)
+            else:
+                print("missing (skipped)", name)
+        zf.write(ROOT / "scripts" / "audit_language_confound.py", "audit_language_confound.py")
+        zf.write(ROOT / "scripts" / "label_map.yaml", "label_map.yaml")
+    print(f"wrote {out} ({out.stat().st_size / 1e6:.1f} MB)")
+
+
+if __name__ == "__main__":
+    main()

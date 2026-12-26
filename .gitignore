@@ -70,3 +70,6 @@ ml/models/*
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Colab upload bundle (built by ml/scripts/pack_colab_data.py)
+ml/colab_upload/

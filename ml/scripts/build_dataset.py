@@ -131,7 +131,7 @@ def build_euvsdisinfo_records(config: Dict[str, Any], max_items: int = 5000) -> 
             "group_id": group_id,
             "translation_of": None,
             "label_method": "dataset",
-            "label_verified": True,
+            "label_verified": False,
             "annotator_ids": ["euvsdisinfo-editorial"],
             "notes": f"Keywords: {', '.join(kws[:4])}",
         })
@@ -187,7 +187,7 @@ def build_moroco_records(max_samples: int = 1400) -> List[Dict[str, Any]]:
                 "group_id": group_id,
                 "translation_of": None,
                 "label_method": "dataset",
-                "label_verified": True,
+                "label_verified": False,
                 "annotator_ids": ["moroco-curators"],
                 "notes": "Benign Moldavian / Romanian newsroom text",
             })
@@ -234,7 +234,7 @@ def build_gazeta_records(max_samples: int = 1200) -> List[Dict[str, Any]]:
                 "group_id": group_id,
                 "translation_of": None,
                 "label_method": "dataset",
-                "label_verified": True,
+                "label_verified": False,
                 "annotator_ids": ["gazeta-editorial"],
                 "notes": "Benign Russian news summary baseline",
             })
@@ -284,7 +284,7 @@ def build_fakerom_records(max_samples: int = 600) -> List[Dict[str, Any]]:
                 "group_id": group_id,
                 "translation_of": None,
                 "label_method": "dataset",
-                "label_verified": True,
+                "label_verified": False,
                 "annotator_ids": ["fakerom-academic"],
                 "notes": f"FAKEROM label: {label_val}",
             })
