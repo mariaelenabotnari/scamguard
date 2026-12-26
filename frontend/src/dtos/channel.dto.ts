@@ -59,6 +59,8 @@ export interface ChannelDetailDto {
   addedBy: string;
   score: number;
   riskBand: RiskBand;
+  /** Sent by the backend; false when there are too few clusters for a fair level. */
+  hasSufficientData?: boolean;
   scoreHistory: readonly ChannelScoreHistoryPointDto[];
   explanation: ScoreExplanationDto;
   coMovingChannels: readonly CoMovingChannelDto[];

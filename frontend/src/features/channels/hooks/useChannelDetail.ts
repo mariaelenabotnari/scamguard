@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ChannelDetailDto } from '../../../dtos/channel.dto';
-import {
-  channelService,
-  type IChannelService,
-} from '../../../services/channel.service';
+import { channelService, type IChannelService } from '../../../services/channel.service';
 
 export interface UseChannelDetailResult {
   channel: ChannelDetailDto | null;
@@ -35,8 +32,7 @@ export function useChannelDetail(
       })
       .catch((err: unknown) => {
         if (isMounted) {
-          const message =
-            err instanceof Error ? err.message : 'Failed to load channel profile.';
+          const message = err instanceof Error ? err.message : 'Failed to load channel profile.';
           setError(message);
           setIsLoading(false);
         }
@@ -59,4 +55,3 @@ export function useChannelDetail(
     reload: load,
   };
 }
-
