@@ -29,6 +29,10 @@ export interface ClusterSummaryDto {
 export interface ClusterFilterDto {
   category?: string;
   query?: string;
+  /** Only clusters active in the last N days. */
+  days?: number;
+  /** Only clusters that include a post from one of these channels. */
+  channelIds?: readonly string[];
 }
 
 export interface DiffTokenDto {
