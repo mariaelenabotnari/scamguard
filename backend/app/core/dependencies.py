@@ -12,7 +12,6 @@ from app.repositories.cluster_repository import SqliteClusterRepository
 from app.repositories.message_repository import SqliteMessageRepository
 from app.repositories.user_repository import SqliteParameterRepository, SqliteUserRepository
 from app.repositories.watchlist_repository import SqliteWatchlistRepository
-from app.services.admin_service import AdminService, IAdminService
 from app.services.alert_service import AlertService, IAlertService
 from app.services.analysis_pipeline_service import (
     AnalysisPipelineService,
@@ -36,9 +35,9 @@ from app.services.scoring_service import IScoringService, ScoringService
 from app.services.search_service import ISearchService, SearchService
 from app.services.similarity_service import SimilarityService
 from app.services.telegram_client import (
-    FakeTelegramClientAdapter,
     ITelegramClientAdapter,
     TelethonClientAdapter,
+    UnconfiguredTelegramClientAdapter,
 )
 from app.services.text_normaliser import TextNormaliser
 from app.services.watchlist_service import IWatchlistService, WatchlistService
@@ -67,11 +66,6 @@ def get_auth_service(db_manager: DatabaseDep, settings: SettingsDep) -> IAuthSer
     )
 
 
-def get_admin_service(db_manager: DatabaseDep) -> IAdminService:
-    param_repo = SqliteParameterRepository(db_manager=db_manager)
-    return AdminService(param_repo=param_repo)
-
-
 def get_watchlist_service(db_manager: DatabaseDep) -> IWatchlistService:
     watchlist_repo = SqliteWatchlistRepository(db_manager=db_manager)
     return WatchlistService(repo=watchlist_repo)
@@ -92,7 +86,7 @@ def get_collector_service(db_manager: DatabaseDep) -> ICollectorService:
             api_hash=settings.telegram_api_hash,
         )
     else:
-        client = FakeTelegramClientAdapter()
+        client = UnconfiguredTelegramClientAdapter()
 
     return TelegramCollectorService(
         watchlist_repo=watchlist_repo,
@@ -192,7 +186,6 @@ def extract_bearer_token(
 
 HealthServiceDep = Annotated[IHealthService, Depends(get_health_service)]
 AuthServiceDep = Annotated[IAuthService, Depends(get_auth_service)]
-AdminServiceDep = Annotated[IAdminService, Depends(get_admin_service)]
 WatchlistServiceDep = Annotated[IWatchlistService, Depends(get_watchlist_service)]
 CollectorServiceDep = Annotated[ICollectorService, Depends(get_collector_service)]
 AnalysisPipelineServiceDep = Annotated[

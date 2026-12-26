@@ -1,6 +1,5 @@
 import pytest
 
-from app.api.routes.admin_routes import get_system_parameters, update_system_parameters
 from app.api.routes.auth_routes import (
     get_me,
     login_user,
@@ -18,34 +17,29 @@ from app.dtos.auth_dto import (
     RefreshTokenInputDto,
     RegisterInputDto,
     SendVerificationCodeInputDto,
-    UpdateSystemParametersInputDto,
     VerifyEmailInputDto,
 )
 from app.main import create_app
-from app.repositories.user_repository import SqliteParameterRepository, SqliteUserRepository
-from app.services.admin_service import AdminService
+from app.repositories.user_repository import SqliteUserRepository
 from app.services.auth_service import AuthService
 
 
-def _build_services() -> tuple[AuthService, AdminService]:
+def _build_services() -> AuthService:
     db_manager = DatabaseManager(":memory:")
     hasher = PasswordHasher(iterations=1_000)
     token_manager = TokenManager(secret_key="test-secret-key")
     rate_limiter = LoginRateLimiter(max_attempts=5)
     user_repo = SqliteUserRepository(db_manager=db_manager, hasher=hasher)
-    param_repo = SqliteParameterRepository(db_manager=db_manager)
-    auth_service = AuthService(
+    return AuthService(
         user_repo=user_repo,
         hasher=hasher,
         token_manager=token_manager,
         rate_limiter=rate_limiter,
     )
-    admin_service = AdminService(param_repo=param_repo)
-    return auth_service, admin_service
 
 
 def test_registration_password_rules_and_duplicate_protection() -> None:
-    auth_service, _ = _build_services()
+    auth_service = _build_services()
 
     # Reject weak password without digits
     with pytest.raises(AppError) as exc_weak:
@@ -166,7 +160,7 @@ def test_registration_password_rules_and_duplicate_protection() -> None:
 
 
 def test_login_rate_limiting_refresh_and_logout() -> None:
-    auth_service, _ = _build_services()
+    auth_service = _build_services()
 
     # 5 failed login attempts trigger 429 RATE_LIMITED on the 6th attempt
     for _ in range(5):
@@ -209,89 +203,57 @@ def test_login_rate_limiting_refresh_and_logout() -> None:
 
 
 def test_rbac_enforcement_across_visitor_journalist_and_admin_roles() -> None:
-    auth_service, admin_service = _build_services()
+    auth_service = _build_services()
 
-    # 1. Visitor (no token) is rejected with 401 UNAUTHORIZED
+    # 1. Visitor (no token) is rejected with 401
     with pytest.raises(AppError) as exc_visitor:
-        get_system_parameters(token=None, auth_service=auth_service, admin_service=admin_service)
+        auth_service.require_roles(None, ("journalist", "admin"))
     assert exc_visitor.value.status_code == 401
 
-    # 2. Journalist can view parameters but is rejected with 403 FORBIDDEN on update
+    # 2. Journalist passes a journalist/admin check but is rejected with 403 on an admin-only one
     journalist_session = login_user(
         payload=LoginInputDto(email="ion.rusu@scamguard.md", password="journalist2026"),
         auth_service=auth_service,
     )
-    params = get_system_parameters(
-        token=journalist_session.access_token,
-        auth_service=auth_service,
-        admin_service=admin_service,
-    )
-    assert params.parameter_version == "v1.4"
-
+    allowed = auth_service.require_roles(journalist_session.access_token, ("journalist", "admin"))
+    assert allowed.role == "journalist"
     with pytest.raises(AppError) as exc_forbidden:
-        update_system_parameters(
-            payload=UpdateSystemParametersInputDto(
-                similarityThreshold=0.85,
-                timeWindowMinutes=45,
-                collectionIntervalMinutes=5,
-                minClusterChannels=3,
-            ),
-            token=journalist_session.access_token,
-            auth_service=auth_service,
-            admin_service=admin_service,
-        )
+        auth_service.require_roles(journalist_session.access_token, ("admin",))
     assert exc_forbidden.value.status_code == 403
     assert exc_forbidden.value.code == "FORBIDDEN"
 
-    # 3. Admin can update parameters (bumps v1.4 -> v1.5) and rejects interval > 10
+    # 3. Admin passes both checks
     admin_session = login_user(
         payload=LoginInputDto(email="elena.botnari@scamguard.md", password="scamguard2026"),
         auth_service=auth_service,
     )
+    assert auth_service.require_roles(admin_session.access_token, ("admin",)).role == "admin"
 
-    with pytest.raises(AppError) as exc_interval:
-        update_system_parameters(
-            payload=UpdateSystemParametersInputDto(
-                similarityThreshold=0.85,
-                timeWindowMinutes=45,
-                collectionIntervalMinutes=15,
-                minClusterChannels=3,
-            ),
-            token=admin_session.access_token,
-            auth_service=auth_service,
-            admin_service=admin_service,
-        )
-    assert exc_interval.value.status_code == 422
-    assert exc_interval.value.code == "INVALID_COLLECTION_INTERVAL"
-
-    updated = update_system_parameters(
-        payload=UpdateSystemParametersInputDto(
-            similarityThreshold=0.86,
-            timeWindowMinutes=45,
-            collectionIntervalMinutes=8,
-            minClusterChannels=4,
-        ),
-        token=admin_session.access_token,
-        auth_service=auth_service,
-        admin_service=admin_service,
-    )
-    assert updated.parameter_version == "v1.5"
-    assert updated.collection_interval_minutes == 8
-
-    # OpenAPI schema includes all auth and admin routes
+    # OpenAPI schema includes the auth routes; the thresholds editor is gone
     openapi_paths = create_app().openapi()["paths"]
-    assert "/api/v1/auth/register" in openapi_paths
-    assert "/api/v1/auth/verify-email" in openapi_paths
-    assert "/api/v1/auth/resend-code" in openapi_paths
-    assert "/api/v1/auth/login" in openapi_paths
-    assert "/api/v1/auth/refresh" in openapi_paths
-    assert "/api/v1/auth/logout" in openapi_paths
-    assert "/api/v1/auth/me" in openapi_paths
-    assert "/api/v1/admin/parameters" in openapi_paths
+    for path in ("register", "verify-email", "resend-code", "login", "refresh", "logout", "me"):
+        assert f"/api/v1/auth/{path}" in openapi_paths
+    assert "/api/v1/admin/parameters" not in openapi_paths
+
+
+def test_account_age_comes_from_creation_date_and_demo_users_are_opt_in(monkeypatch) -> None:
+    from app.services.auth_service import _account_age_days
+
+    assert _account_age_days("2026-01-01T00:00:00Z") > 0
+    assert _account_age_days("not a date") == 0
+    from datetime import UTC, datetime
+
+    assert _account_age_days(datetime.now(UTC).isoformat()) == 0
+
+    monkeypatch.delenv("SCAMGUARD_SEED_DEMO_USERS", raising=False)
+    db_manager = DatabaseManager(":memory:")
+    repo = SqliteUserRepository(db_manager=db_manager, hasher=PasswordHasher(iterations=1_000))
+    assert repo.get_by_email("elena.botnari@scamguard.md") is None
+    assert repo.get_by_email("ion.rusu@scamguard.md") is None
 
 
 def test_idempotent_verification_and_unverified_reregistration() -> None:
-    auth_service, _ = _build_services()
+    auth_service = _build_services()
 
     reg = register_user(
         payload=RegisterInputDto(
