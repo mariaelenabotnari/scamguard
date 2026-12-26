@@ -11,7 +11,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SPLITS = ["pool_all", "translations", "gold", "telegram_labeled_400", "telegram_llm_labeled_150", "telegram_extra_train", "telegram_extra_calib"]  # v2 files; build with build_v2_dataset.py
+SPLITS = ["pool_all", "translations", "gold", "telegram_labeled_400", "telegram_llm_labeled_150", "telegram_extra_train", "telegram_extra_calib", "telegram_collected_train", "telegram_collected_calib"]  # v2 files; build with build_v2_dataset.py
 
 
 def main() -> None:

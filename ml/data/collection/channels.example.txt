@@ -1,0 +1,12 @@
+# One public Telegram channel per line. Copy this file to channels.txt and edit.
+# Format:  @handle   group=mainstream|monitored|unknown   # optional note
+# `group` only records where you found the channel (for sampling statistics). It is never a label:
+# every post is labelled by reading it.
+#
+# Add channels YOU have a documented reason to include, for example channels named in published monitoring
+# reports or fact-check investigations of Moldovan information space, plus a spread of ordinary news,
+# local and regional channels so the model also sees plenty of normal posts.
+#
+# @realmorarinews    group=mainstream
+# @wtfmoldova        group=unknown
+# @example_handle    group=monitored   # source: <report / link you used>

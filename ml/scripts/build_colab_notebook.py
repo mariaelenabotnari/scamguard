@@ -48,6 +48,8 @@ CACHE = {r['id']: r for r in load('translations')}   # translations already done
 EVAL = {n: load(n) for n in ['gold', 'telegram_llm_labeled_150']}   # telegram_labeled_400 overlaps the Telegram training posts, so it is not used
 TG_TRAIN = load('telegram_extra_train')   # 538 real posts, my labels (about 98% benign): hard negatives in the right style
 TG_CALIB = load('telegram_extra_calib')   # 232 real posts: only used to pick the alert threshold
+TG_TRAIN += load('telegram_collected_train')   # posts gathered and labelled with ml/tools (empty if you have not run them)
+TG_CALIB += load('telegram_collected_calib')
 for rows in [TG_TRAIN, TG_CALIB, EVAL['telegram_llm_labeled_150']]:
     for r in rows: r['text'] = clean_telegram_text(r['text'])   # same cleaning at train and test time
 print(len(POOL), 'pool rows;', sum(r.get('needs_translation', False) for r in POOL), 'need translation;', len(CACHE), 'cached')""")
