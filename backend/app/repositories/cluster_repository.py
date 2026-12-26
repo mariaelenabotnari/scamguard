@@ -1,5 +1,6 @@
 """Repository layer for similarity edges and coordinated message clusters."""
 
+from datetime import UTC, datetime, timedelta
 from typing import Protocol, cast
 
 from app.db.database import DatabaseManager
@@ -25,7 +26,11 @@ class IClusterRepository(Protocol):
         edges: list[SimilarityEdgeDto],
         clusters: list[ClusterDetailDto],
     ) -> None: ...
-    def list_clusters(self) -> list[ClusterSummaryDto]: ...
+    def list_clusters(
+        self,
+        days: int | None = None,
+        channel_ids: list[str] | None = None,
+    ) -> list[ClusterSummaryDto]: ...
     def get_cluster_detail(self, cluster_id: str) -> ClusterDetailDto | None: ...
 
 
@@ -117,10 +122,41 @@ class SqliteClusterRepository:
                 )
         self._db.connection.commit()
 
-    def list_clusters(self) -> list[ClusterSummaryDto]:
+    def list_clusters(
+        self,
+        days: int | None = None,
+        channel_ids: list[str] | None = None,
+    ) -> list[ClusterSummaryDto]:
+        """Lists clusters, optionally limited to the last `days` and to clusters that
+        include at least one message from `channel_ids`. Every participant of a matching
+        cluster is still returned, so the reader sees the same text in all channels."""
         cursor = self._db.connection.cursor()
         cursor.execute("SELECT * FROM clusters ORDER BY first_posted_at DESC, id ASC")
         rows = cursor.fetchall()
+
+        if days is not None:
+            cutoff = datetime.now(UTC) - timedelta(days=days)
+            rows = [
+                row
+                for row in rows
+                if parse_utc_timestamp(str(cast(dict[str, object], row)["last_posted_at"]))
+                >= cutoff
+            ]
+
+        if channel_ids:
+            wanted = set(channel_ids)
+            kept = []
+            for row in rows:
+                cluster_id = str(cast(dict[str, object], row)["id"])
+                cursor.execute(
+                    "SELECT DISTINCT channel_id FROM cluster_messages WHERE cluster_id = ?",
+                    (cluster_id,),
+                )
+                members = {str(cast(dict[str, object], r)["channel_id"]) for r in cursor.fetchall()}
+                if members & wanted:
+                    kept.append(row)
+            rows = kept
+
         return [self._row_to_summary(row) for row in rows]
 
     def get_cluster_detail(self, cluster_id: str) -> ClusterDetailDto | None:

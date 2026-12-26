@@ -55,7 +55,11 @@ class IClusteringService(Protocol):
         similarity_threshold: float | None = None,
         time_window_minutes: int | None = None,
     ) -> list[ClusterDetailDto]: ...
-    def list_clusters(self) -> list[ClusterSummaryDto]: ...
+    def list_clusters(
+        self,
+        days: int | None = None,
+        channel_ids: list[str] | None = None,
+    ) -> list[ClusterSummaryDto]: ...
     def get_cluster_detail(self, cluster_id: str) -> ClusterDetailDto: ...
 
 
@@ -219,8 +223,12 @@ class ClusteringService:
         self._cluster_repo.save_edges_and_clusters(edges=edges, clusters=clusters)
         return [self._cluster_repo.get_cluster_detail(c.id) or c for c in clusters]
 
-    def list_clusters(self) -> list[ClusterSummaryDto]:
-        return self._cluster_repo.list_clusters()
+    def list_clusters(
+        self,
+        days: int | None = None,
+        channel_ids: list[str] | None = None,
+    ) -> list[ClusterSummaryDto]:
+        return self._cluster_repo.list_clusters(days=days, channel_ids=channel_ids)
 
     def get_cluster_detail(self, cluster_id: str) -> ClusterDetailDto:
         detail = self._cluster_repo.get_cluster_detail(cluster_id)
