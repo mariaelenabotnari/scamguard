@@ -1,98 +1,120 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
-import type { IDashboardService } from '../../../services/dashboard.service';
+import { describe, expect, it, vi } from 'vitest';
+import type { WatchlistChannelDto } from '../../../dtos/channel.dto';
+import type { ClusterSummaryDto } from '../../../dtos/cluster.dto';
+import type { IChannelService } from '../../../services/channel.service';
+import type { IClusterService } from '../../../services/cluster.service';
+import { MOCK_CLUSTERS } from '../../../mocks/cluster.mock';
+import { MOCK_WATCHLIST_CHANNELS } from '../../../mocks/channel.mock';
 import { DashboardPage } from './DashboardPage';
 
-describe('DashboardPage (Overview, Needs Attention, Activity Chart & Widgets)', () => {
-  it('renders Overview header, 4 KPI stat cards, Needs Attention, timeline chart, and widgets', async () => {
-    render(
-      <MemoryRouter>
-        <DashboardPage />
-      </MemoryRouter>,
+function makeChannelService(initial: readonly WatchlistChannelDto[]): IChannelService {
+  let store = [...initial];
+  return {
+    getWatchlist: () => Promise.resolve([...store]),
+    addWatchlistChannel: vi.fn((input) => {
+      const handle = input.handleOrUrl.startsWith('@')
+        ? input.handleOrUrl
+        : `@${input.handleOrUrl}`;
+      const added = { ...MOCK_WATCHLIST_CHANNELS[0], id: `ch-${handle.slice(1)}`, handle };
+      store = [added, ...store];
+      return Promise.resolve(added);
+    }),
+    removeWatchlistChannel: vi.fn((id: string) => {
+      store = store.filter((c) => c.id !== id);
+      return Promise.resolve();
+    }),
+    toggleWatchlistStatus: vi.fn(),
+    getChannelDetail: vi.fn(),
+    resetUserWatchlist: vi.fn(),
+  } as unknown as IChannelService;
+}
+
+function makeClusterService(clusters: readonly ClusterSummaryDto[]): IClusterService {
+  return {
+    getClusters: vi.fn(() => Promise.resolve(clusters)),
+    getClusterDetail: vi.fn(),
+    getNarrativeCategories: () => [],
+    refreshFromTelegram: vi.fn(() => Promise.resolve()),
+  };
+}
+
+function renderPage(channels: IChannelService, clusters: IClusterService) {
+  return render(
+    <MemoryRouter>
+      <DashboardPage channelsService={channels} clustersService={clusters} />
+    </MemoryRouter>,
+  );
+}
+
+describe('DashboardPage (follow channels, pick a period, see flagged messages)', () => {
+  it('shows the three steps and the flagged messages with every channel that posted them', async () => {
+    const clusters = makeClusterService(MOCK_CLUSTERS);
+    renderPage(makeChannelService(MOCK_WATCHLIST_CHANNELS), clusters);
+
+    expect(screen.getByRole('heading', { name: /^overview$/i })).toBeInTheDocument();
+    expect(screen.getByText('Channels to follow')).toBeInTheDocument();
+    expect(screen.getByText('Look back')).toBeInTheDocument();
+
+    const first = MOCK_CLUSTERS[0];
+    expect(await screen.findByText(`“${first.representativeSnippet}”`)).toBeInTheDocument();
+    const rows = screen.getAllByText(first.participants[0].handle);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('link', { name: /compare the full texts/i }).length).toBe(
+      MOCK_CLUSTERS.length,
     );
-
-    await waitFor(() => {
-      expect(
-        screen.getByRole('heading', { name: /^overview$/i }),
-      ).toBeInTheDocument();
-    });
-
-    // 4 KPI stat cards with consistent integer values
-    expect(screen.getByText('Channels watched')).toBeInTheDocument();
-    expect(screen.getByText('312')).toBeInTheDocument();
-    expect(screen.getByText('305 active, 7 paused')).toBeInTheDocument();
-
-    expect(screen.getByText('Messages analysed')).toBeInTheDocument();
-    expect(screen.getByText('24,514')).toBeInTheDocument();
-
-    expect(screen.getByText('Clusters found')).toBeInTheDocument();
-    expect(screen.getByText('48')).toBeInTheDocument();
-
-    expect(screen.getByText('High-risk channels')).toBeInTheDocument();
-    expect(screen.getByText('14')).toBeInTheDocument();
-
-    // Needs attention block
-    expect(screen.getByRole('heading', { name: /needs attention/i })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /top clusters needing attention/i })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /riskiest channels/i })).toBeInTheDocument();
-
-    // Timeline chart
-    expect(screen.getByRole('heading', { name: /messages and flagged clusters/i })).toBeInTheDocument();
-    expect(
-      screen.getByRole('img', { name: /coordinated activity timeline chart/i }),
-    ).toBeInTheDocument();
-
-    // Bottom widgets
-    expect(screen.getByRole('heading', { name: /narrative distribution/i })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /latest alerts & system status/i })).toBeInTheDocument();
   });
 
-  it('updates overview data when global range is switched in Topbar', async () => {
-    render(
-      <MemoryRouter>
-        <DashboardPage />
-      </MemoryRouter>,
-    );
+  it('re-queries with the chosen period', async () => {
+    const clusters = makeClusterService(MOCK_CLUSTERS);
+    renderPage(makeChannelService(MOCK_WATCHLIST_CHANNELS), clusters);
+    await screen.findAllByRole('link', { name: /compare the full texts/i });
+
+    fireEvent.click(screen.getByRole('radio', { name: '30 days' }));
 
     await waitFor(() => {
-      expect(screen.getByText('24,514')).toBeInTheDocument();
-    });
-
-    // Switch range via Topbar select
-    const rangeSelect = screen.getByLabelText(/analysis time range/i);
-    fireEvent.change(rangeSelect, { target: { value: '24h' } });
-
-    await waitFor(() => {
-      expect(screen.getByText('3,502')).toBeInTheDocument();
-      expect(screen.getByText('8')).toBeInTheDocument();
-    });
-
-    // Switch to 30d
-    fireEvent.change(rangeSelect, { target: { value: '30d' } });
-
-    await waitFor(() => {
-      expect(screen.getByText('98,240')).toBeInTheDocument();
-      expect(screen.getByText('184')).toBeInTheDocument();
+      expect(clusters.getClusters).toHaveBeenLastCalledWith(expect.objectContaining({ days: 30 }));
     });
   });
 
-  it('renders error state when service fails', async () => {
-    const failingService: IDashboardService = {
-      getOverview: () => Promise.reject(new Error('Network timeout fetching overview')),
-    };
+  it('asks for channels first when the list is empty', async () => {
+    const clusters = makeClusterService(MOCK_CLUSTERS);
+    renderPage(makeChannelService([]), clusters);
 
-    render(
-      <MemoryRouter>
-        <DashboardPage service={failingService} />
-      </MemoryRouter>,
+    expect(await screen.findByText('No channels yet')).toBeInTheDocument();
+    expect(clusters.getClusters).not.toHaveBeenCalled();
+  });
+
+  it('says nothing was flagged when there are no matches', async () => {
+    renderPage(makeChannelService(MOCK_WATCHLIST_CHANNELS), makeClusterService([]));
+    expect(await screen.findByText('Nothing flagged')).toBeInTheDocument();
+  });
+
+  it('rejects an invalid handle and adds a valid one', async () => {
+    const channels = makeChannelService(MOCK_WATCHLIST_CHANNELS);
+    renderPage(channels, makeClusterService(MOCK_CLUSTERS));
+    const input = await screen.findByLabelText(/add a telegram channel/i);
+
+    fireEvent.change(input, { target: { value: 'nope' } });
+    fireEvent.click(screen.getByRole('button', { name: /^add$/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/@channel_name/i);
+
+    fireEvent.change(input, { target: { value: '@fresh_channel' } });
+    fireEvent.click(screen.getByRole('button', { name: /^add$/i }));
+    const list = await screen.findByRole('list', { name: /followed channels/i });
+    await waitFor(() => expect(within(list).getByText('@fresh_channel')).toBeInTheDocument());
+  });
+
+  it('stops following a channel from its chip', async () => {
+    const channels = makeChannelService(MOCK_WATCHLIST_CHANNELS);
+    renderPage(channels, makeClusterService(MOCK_CLUSTERS));
+    const handle = MOCK_WATCHLIST_CHANNELS[0].handle;
+
+    fireEvent.click(await screen.findByRole('button', { name: `Stop following ${handle}` }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: `Stop following ${handle}` })).toBeNull(),
     );
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(/unable to load dashboard overview/i),
-      ).toBeInTheDocument();
-      expect(screen.getByText(/network timeout fetching overview/i)).toBeInTheDocument();
-    });
+    expect(channels.removeWatchlistChannel).toHaveBeenCalledWith(MOCK_WATCHLIST_CHANNELS[0].id);
   });
 });
