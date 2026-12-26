@@ -49,3 +49,16 @@ This document outlines the API updates for narrative classification, detailing b
 | Tag: `"Fake News: 85%"` | Tag: `"Matches Known Narrative (85%)"` | Transparent evidence framing |
 | Evidence link | Display `nearestDebunkClaim` and `debunkUrl` | *"Verified Debunk Source: StopFals.md"* |
 
+
+---
+
+## 4. Cluster list filters (dashboard)
+
+`GET /api/v1/clusters` accepts two optional query parameters. Both are optional, so existing callers are unaffected.
+
+| Parameter | Example | Meaning |
+|---|---|---|
+| `days` | `7` | Only clusters whose last post is within the last N days (1-365). |
+| `channels` | `ch-1,ch-2` | Comma-separated watchlist channel ids. A cluster is returned when at least one of these channels posted in it. |
+
+A matching cluster still returns **all** of its participants, including channels that are not in `channels`, so the dashboard can show the same text across every channel that posted it.
