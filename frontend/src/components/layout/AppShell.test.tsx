@@ -23,7 +23,7 @@ describe('AppShell Layout (Sidebar, Topbar, Full Width)', () => {
     // Navigation items
     expect(screen.getByRole('link', { name: /overview/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /clusters/i })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /channels/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^channels$/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /alerts/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /settings/i })).toBeInTheDocument();
 
