@@ -82,3 +82,5 @@ ml/data/collection/raw/
 ml/data/collection/labels.jsonl
 ml/data/collection/channels.txt
 ml/data/collection/.collector_session*
+ml/data/collection/candidates*.txt
+ml/data/collection/queries.txt

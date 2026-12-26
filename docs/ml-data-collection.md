@@ -50,3 +50,6 @@ This takes the majority label per post (disagreements go to `collected_disputes.
 - 3,000+ labelled real posts, at least 300 narrative posts, from 15+ channels.
 - At least 3 posts per class for classes 7, 11 and 12 before we stop merging them into class 13.
 - Kappa >= 0.6 between two annotators on 300+ shared posts.
+
+## Finding channels by name
+`python ml/tools/find_channels.py --queries ml/data/collection/queries.txt` searches Telegram's public directory for each name and writes `candidates.txt` (handle, title, subscribers). Matching a title is not proof of identity, because clones and look-alikes are common: open `t.me/<handle>` and check before adding a handle to `channels.txt`. Nothing is added automatically.
