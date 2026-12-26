@@ -1,10 +1,9 @@
 import { NavLink } from 'react-router-dom';
-import type { NavItemDto, UserRole } from '../../dtos/layout.dto';
+import type { NavItemDto } from '../../dtos/layout.dto';
 import { Icon } from '../ui';
 
 export interface SidebarProps {
   items: readonly NavItemDto[];
-  userRole?: UserRole;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
   isMobileOpen: boolean;
@@ -13,16 +12,11 @@ export interface SidebarProps {
 
 export function Sidebar({
   items,
-  userRole = 'admin',
   isCollapsed,
   onToggleCollapse,
   isMobileOpen,
   onCloseMobile,
 }: SidebarProps) {
-  const visibleItems = items.filter(
-    (item) => !item.adminOnly || userRole === 'admin',
-  );
-
   const sidebarContent = (
     <aside
       aria-label="Primary Sidebar"
@@ -43,28 +37,16 @@ export function Sidebar({
       {/* Top Brand Emblem & Navigation */}
       <div className="space-y-8">
         <div className="flex flex-col items-center text-center">
-          <div
-            aria-hidden="true"
-            className="flex h-11 w-14 items-center justify-center"
-          >
+          <div aria-hidden="true" className="flex h-11 w-14 items-center justify-center">
             <svg
               viewBox="0 0 64 44"
               fill="none"
               xmlns="http://www.w3.org/2000/svg"
               className="h-9 w-12"
             >
-              <path
-                d="M6 38L20 6L30 28L23 38H6Z"
-                fill="#2D317A"
-              />
-              <path
-                d="M25 38L39 6L58 38H45L39 24L32 38H25Z"
-                fill="#474B9E"
-              />
-              <path
-                d="M17 26L23 14L29 26H17Z"
-                fill="#6C72C9"
-              />
+              <path d="M6 38L20 6L30 28L23 38H6Z" fill="#2D317A" />
+              <path d="M25 38L39 6L58 38H45L39 24L32 38H25Z" fill="#474B9E" />
+              <path d="M17 26L23 14L29 26H17Z" fill="#6C72C9" />
             </svg>
           </div>
           {!isCollapsed ? (
@@ -76,7 +58,7 @@ export function Sidebar({
 
         {/* Navigation Links */}
         <nav aria-label="Main Navigation" className="space-y-1.5">
-          {visibleItems.map((item) => (
+          {items.map((item) => (
             <NavLink
               key={item.id}
               to={item.path}
@@ -95,12 +77,12 @@ export function Sidebar({
             >
               {({ isActive }) => (
                 <>
-                  <div className={`flex items-center ${isCollapsed ? 'justify-center' : 'gap-3.5'}`}>
+                  <div
+                    className={`flex items-center ${isCollapsed ? 'justify-center' : 'gap-3.5'}`}
+                  >
                     <span
                       className={`inline-flex h-5 w-5 shrink-0 items-center justify-center ${
-                        isActive
-                          ? 'text-brand-700'
-                          : 'text-brand-600/80 group-hover:text-brand-700'
+                        isActive ? 'text-brand-700' : 'text-brand-600/80 group-hover:text-brand-700'
                       }`}
                     >
                       <Icon name={item.icon} />
@@ -119,15 +101,6 @@ export function Sidebar({
           ))}
         </nav>
       </div>
-
-      {/* Footer Branding / Version */}
-      {!isCollapsed ? (
-        <div className="pt-6 text-center">
-          <p className="text-[10px] font-medium text-ink-muted">
-            ScamGuard v1.2
-          </p>
-        </div>
-      ) : null}
     </aside>
   );
 
@@ -144,10 +117,7 @@ export function Sidebar({
           aria-label="Mobile navigation menu"
           className="fixed inset-0 z-50 flex lg:hidden"
         >
-          <div
-            className="fixed inset-0 bg-brand-900/40 backdrop-blur-xs"
-            onClick={onCloseMobile}
-          />
+          <div className="fixed inset-0 bg-brand-900/40 backdrop-blur-xs" onClick={onCloseMobile} />
           <div className="relative z-10 flex h-full">
             {sidebarContent}
             <button

@@ -12,10 +12,10 @@ const INITIAL_SHELL_SUMMARY: ShellSummaryDto = {
   lastCollectionLabel: 'Syncing...',
   unreadAlertsCount: 0,
   user: {
-    fullName: 'ScamGuard Analyst',
-    roleLabel: 'Surveillance Desk',
-    role: 'admin',
-    initials: 'SA',
+    fullName: 'Guest',
+    roleLabel: 'Not signed in',
+    role: 'visitor',
+    initials: 'G',
   },
   pulseBars: [],
   quickCards: [
@@ -62,7 +62,14 @@ export function AppShell({ children }: AppShellProps) {
     isMockMode() ? MOCK_SHELL_SUMMARY : INITIAL_SHELL_SUMMARY,
   );
 
-  const navItems = layoutService.getNavItems();
+  // The alerts badge shows the real number of open alerts, and nothing when there are none.
+  const navItems = layoutService
+    .getNavItems()
+    .map((item) =>
+      item.id === 'alerts' && summary.unreadAlertsCount > 0
+        ? { ...item, badgeCount: summary.unreadAlertsCount }
+        : item,
+    );
 
   useEffect(() => {
     let isMounted = true;
@@ -101,7 +108,6 @@ export function AppShell({ children }: AppShellProps) {
         {/* Left Navigation Column */}
         <Sidebar
           items={navItems}
-          userRole={summary.user.role}
           isCollapsed={isSidebarCollapsed}
           onToggleCollapse={() => setIsSidebarCollapsed((prev) => !prev)}
           isMobileOpen={isMobileMenuOpen}

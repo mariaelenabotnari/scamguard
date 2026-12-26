@@ -1,5 +1,4 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
-import { AdminSettingsPage } from '../features/admin/pages/AdminSettingsPage';
 import { AlertsPage } from '../features/alerts/pages/AlertsPage';
 import { LoginPage } from '../features/auth/pages/LoginPage';
 import { RegisterPage } from '../features/auth/pages/RegisterPage';
@@ -23,7 +22,6 @@ export function AppRoutes() {
       <Route path="/channels/:channelId" element={<ChannelDetailPage />} />
       <Route path="/clusters" element={<ClustersListPage />} />
       <Route path="/clusters/:clusterId" element={<ClusterComparePage />} />
-      <Route path="/admin" element={<AdminSettingsPage />} />
       <Route path="/search" element={<SearchPage />} />
       <Route path="/ranking" element={<RiskRankingPage />} />
       <Route path="/alerts" element={<AlertsPage />} />

@@ -76,7 +76,10 @@ export function ChannelDetailPage({ service }: ChannelDetailPageProps) {
                     </h1>
                     <p className="mt-1 text-sm text-ink-secondary">{channel.title}</p>
                     <p className="mt-1 text-xs text-ink-muted">
-                      {channel.language} · {channel.subscribersCount.toLocaleString()} subscribers ·{' '}
+                      {channel.language} ·{' '}
+                      {channel.subscribersCount > 0
+                        ? `${channel.subscribersCount.toLocaleString()} subscribers · `
+                        : ''}
                       {channel.status === 'active' ? 'Followed' : 'Paused'} since {channel.addedAt}
                     </p>
                   </div>

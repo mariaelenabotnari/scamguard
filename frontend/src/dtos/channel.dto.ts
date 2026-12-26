@@ -21,8 +21,9 @@ export interface WatchlistChannelDto {
 
 export interface AddWatchlistChannelInputDto {
   handleOrUrl: string;
-  title: string;
-  language: 'RO' | 'RU' | 'MIXED';
+  /** Optional: the real title and language are looked up on Telegram. */
+  title?: string;
+  language?: 'RO' | 'RU' | 'MIXED';
 }
 
 export interface CoMovingChannelDto {

@@ -15,7 +15,8 @@ export interface ClusterSummaryDto {
   headlineSummary: string;
   representativeSnippet: string;
   narrativeCategory: string;
-  narrativeConfidence: number;
+  /** Null when the classifier has not scored this cluster. */
+  narrativeConfidence: number | null;
   channelsCount: number;
   spanMinutes: number;
   firstPostedAt: string;

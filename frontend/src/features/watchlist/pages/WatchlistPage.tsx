@@ -8,7 +8,6 @@ import {
   EmptyState,
   Icon,
   Input,
-  Select,
   Skeleton,
   Tabs,
 } from '../../../components/ui';
@@ -36,8 +35,6 @@ export function WatchlistPage({ service = channelService }: WatchlistPageProps) 
 
   // Add channel form state
   const [handleInput, setHandleInput] = useState<string>('');
-  const [titleInput, setTitleInput] = useState<string>('');
-  const [languageInput, setLanguageInput] = useState<'RO' | 'RU' | 'MIXED'>('RO');
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
@@ -62,12 +59,9 @@ export function WatchlistPage({ service = channelService }: WatchlistPageProps) 
     try {
       const created = await service.addWatchlistChannel({
         handleOrUrl: handleInput,
-        title: titleInput,
-        language: languageInput,
       });
       setChannels((prev) => [created, ...prev]);
       setHandleInput('');
-      setTitleInput('');
       setShowAddForm(false);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Unable to add channel.');
@@ -114,11 +108,10 @@ export function WatchlistPage({ service = channelService }: WatchlistPageProps) 
         {/* Compact Page Header */}
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-ink-primary">
-              Channels
-            </h1>
+            <h1 className="text-2xl font-extrabold tracking-tight text-ink-primary">Channels</h1>
             <p className="mt-0.5 text-xs font-medium text-ink-muted">
-              Monitor risk scores, coordination participation, and watchlist status across tracked Telegram channels.
+              Monitor risk scores, coordination participation, and watchlist status across tracked
+              Telegram channels.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -141,11 +134,15 @@ export function WatchlistPage({ service = channelService }: WatchlistPageProps) 
               <h2 className="text-sm font-bold text-ink-primary">
                 Add Public Channel to Watchlist
               </h2>
-              <span className="text-[11px] text-ink-muted">Telegram handle or t.me link</span>
+              <span className="text-[11px] text-ink-muted">
+                {isSubmitting
+                  ? 'Looking it up on Telegram and downloading the last 30 days…'
+                  : 'Looked up on Telegram: title, subscribers and recent posts are loaded for you'}
+              </span>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-              <div className="sm:col-span-5">
+              <div className="sm:col-span-9">
                 <Input
                   label="Telegram Handle or URL"
                   placeholder="@moldova_news_md or https://t.me/moldova_news_md"
@@ -155,29 +152,7 @@ export function WatchlistPage({ service = channelService }: WatchlistPageProps) 
                   error={formError ?? undefined}
                 />
               </div>
-              <div className="sm:col-span-3">
-                <Input
-                  label="Display Title (optional)"
-                  placeholder="Moldova News MD"
-                  value={titleInput}
-                  onChange={(e) => setTitleInput(e.target.value)}
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <Select
-                  label="Language"
-                  value={languageInput}
-                  onChange={(e) =>
-                    setLanguageInput(e.target.value as 'RO' | 'RU' | 'MIXED')
-                  }
-                  options={[
-                    { value: 'RO', label: 'RO' },
-                    { value: 'RU', label: 'RU' },
-                    { value: 'MIXED', label: 'MIXED' },
-                  ]}
-                />
-              </div>
-              <div className="flex items-end sm:col-span-2">
+              <div className="flex items-end sm:col-span-3">
                 <Button
                   type="submit"
                   variant="primary"
@@ -193,7 +168,10 @@ export function WatchlistPage({ service = channelService }: WatchlistPageProps) 
         </Card>
 
         {/* Search & Tabs Filter Bar */}
-        <Card padding="sm" className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+        <Card
+          padding="sm"
+          className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center"
+        >
           <div className="w-full sm:max-w-sm">
             <Input
               aria-label="Filter channels"
@@ -227,38 +205,12 @@ export function WatchlistPage({ service = channelService }: WatchlistPageProps) 
             <div className="mx-auto max-w-md space-y-1.5">
               <h2 className="text-lg font-bold text-ink-primary">No Channels Monitored Yet</h2>
               <p className="text-xs text-ink-muted">
-                Your workspace is clean. Add your first Telegram channels below to begin tracking message synchronization and coordinated disinformation narratives across Moldova.
+                Add public Telegram channels above to start looking for messages that several
+                channels post at the same time.
               </p>
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-              <span className="text-xs font-semibold text-ink-muted">Quick suggestions:</span>
-              {[
-                { handle: '@gagauznewsmd', title: 'Gagauznews' },
-                { handle: '@kp_md', title: 'KP Moldova' },
-                { handle: '@rusputnikmd', title: 'Sputnik Moldova' },
-                { handle: '@pridnestrovie_pulse', title: 'Pridnestrovie Pulse' },
-              ].map((rec) => (
-                <button
-                  key={rec.handle}
-                  type="button"
-                  onClick={() => {
-                    setHandleInput(rec.handle);
-                    setTitleInput(rec.title);
-                    setShowAddForm(true);
-                  }}
-                  className="rounded-full border border-brand-200 bg-surface-card px-3 py-1 text-xs font-semibold text-brand-700 transition-colors hover:border-brand-400 hover:bg-brand-50"
-                >
-                  <Icon name="plus" className="mr-1 text-[10px]" />
-                  {rec.title}
-                </button>
-              ))}
-            </div>
             <div className="pt-2">
-              <Button
-                variant="primary"
-                leftIcon="plus"
-                onClick={() => setShowAddForm(true)}
-              >
+              <Button variant="primary" leftIcon="plus" onClick={() => setShowAddForm(true)}>
                 Add Telegram Channel
               </Button>
             </div>
@@ -276,7 +228,10 @@ export function WatchlistPage({ service = channelService }: WatchlistPageProps) 
         ) : (
           <section aria-label="Watched channels list" className="space-y-3">
             <div className="overflow-x-auto rounded-card border border-brand-100 bg-surface-card shadow-card">
-              <table className="w-full text-left border-collapse" aria-label="Watched channels table">
+              <table
+                className="w-full text-left border-collapse"
+                aria-label="Watched channels table"
+              >
                 <thead>
                   <tr className="border-b border-brand-100 bg-surface-muted/50 text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                     <th className="px-5 py-3.5">Channel</th>
@@ -295,10 +250,7 @@ export function WatchlistPage({ service = channelService }: WatchlistPageProps) 
                     const isWhyOpen = activeWhyChannelId === channel.id;
 
                     return (
-                      <tr
-                        key={channel.id}
-                        className="transition-colors hover:bg-surface-banner/30"
-                      >
+                      <tr key={channel.id} className="transition-colors hover:bg-surface-banner/30">
                         {/* Channel Column */}
                         <td className="px-5 py-3.5">
                           <div className="flex items-center gap-3">
@@ -313,9 +265,15 @@ export function WatchlistPage({ service = channelService }: WatchlistPageProps) 
                                 {channel.title}
                               </Link>
                               <div className="flex items-center gap-2 text-[11px] text-ink-muted">
-                                <span className="font-semibold text-brand-700">{channel.handle}</span>
-                                <span>•</span>
-                                <span>{channel.subscribersCount.toLocaleString()} subs</span>
+                                <span className="font-semibold text-brand-700">
+                                  {channel.handle}
+                                </span>
+                                {channel.subscribersCount > 0 ? (
+                                  <>
+                                    <span>•</span>
+                                    <span>{channel.subscribersCount.toLocaleString()} subs</span>
+                                  </>
+                                ) : null}
                               </div>
                             </div>
                           </div>
@@ -328,13 +286,12 @@ export function WatchlistPage({ service = channelService }: WatchlistPageProps) 
                               <Badge
                                 variant={isHighRisk ? 'high' : isMediumRisk ? 'medium' : 'low'}
                               >
-                                {isHighRisk ? 'HIGH' : isMediumRisk ? 'MEDIUM' : 'LOW'} {channel.score}
+                                {isHighRisk ? 'HIGH' : isMediumRisk ? 'MEDIUM' : 'LOW'}{' '}
+                                {channel.score}
                               </Badge>
                               <button
                                 type="button"
-                                onClick={() =>
-                                  setActiveWhyChannelId(isWhyOpen ? null : channel.id)
-                                }
+                                onClick={() => setActiveWhyChannelId(isWhyOpen ? null : channel.id)}
                                 className="text-[11px] font-bold text-brand-700 underline hover:text-brand-800 focus:outline-none"
                               >
                                 Why?

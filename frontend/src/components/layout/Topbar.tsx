@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import type { UserProfileSummaryDto } from '../../dtos/layout.dto';
 import { Icon } from '../ui';
 
@@ -90,7 +91,14 @@ export function Topbar({
         </button>
 
         {/* User Profile Avatar & Menu */}
-        {user ? (
+        {user && user.role === 'visitor' ? (
+          <Link
+            to="/login"
+            className="inline-flex h-9 items-center rounded-badge bg-brand-700 px-4 text-xs font-semibold text-white shadow-pill transition-colors hover:bg-brand-800"
+          >
+            Sign in
+          </Link>
+        ) : user ? (
           <div ref={userMenuRef} className="relative">
             <button
               type="button"
