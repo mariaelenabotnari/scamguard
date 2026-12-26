@@ -31,6 +31,12 @@ def main() -> None:
         zf.write(ROOT / "scripts" / "audit_language_confound.py", "audit_language_confound.py")
         zf.write(ROOT / "scripts" / "metrics_v2.py", "metrics_v2.py")
         zf.write(ROOT / "scripts" / "label_map.yaml", "label_map.yaml")
+    flat = out.parent / "files"
+    flat.mkdir(exist_ok=True)
+    with zipfile.ZipFile(out) as zf:
+        for n in zf.namelist():
+            (flat / Path(n).name).write_bytes(zf.read(n))
+    print("loose files for upload without zip:", flat)
     print(f"wrote {out} ({out.stat().st_size / 1e6:.1f} MB)")
 
 

@@ -16,7 +16,7 @@ This notebook (1) proves that, (2) machine-translates the English disinformation
 and (4) reports metrics on the only **honest** test sets: `gold` and the hand-labelled Telegram set.
 
 **Runtime:** Runtime > Change runtime type > GPU (T4 is enough, about 40 to 60 minutes because about 8,000 rows are translated).
-**Input:** `scamguard_ml_data.zip` built locally with `python ml/scripts/build_v2_dataset.py` then `python ml/scripts/pack_colab_data.py` (upload it when asked).
+**Input:** the 7 files in `ml/colab_upload/files/` (or the zip), built locally with `python ml/scripts/build_v2_dataset.py` then `python ml/scripts/pack_colab_data.py` (upload it when asked).
 **Caveat:** translated text is still not real Telegram text. Treat results on `telegram_labeled_400` as the truth.""")
 
 code("""!pip install -q "transformers>=4.40" accelerate sentencepiece sacremoses scikit-learn pyyaml""")
@@ -26,10 +26,14 @@ from collections import Counter
 from pathlib import Path
 from google.colab import files
 
-if not Path('scamguard_ml_data.zip').exists():
-    print('Upload scamguard_ml_data.zip'); files.upload()
-with zipfile.ZipFile('scamguard_ml_data.zip') as z:
-    z.extractall('.')
+if not Path('data/pool_all.jsonl').exists():
+    print('Select ALL files from ml/colab_upload/files (7 files, no zip needed).'); up = files.upload()
+    Path('data').mkdir(exist_ok=True)
+    for name in up:
+        if name.endswith('.zip'):
+            with zipfile.ZipFile(name) as z: z.extractall('.')
+        elif name.endswith('.jsonl'):
+            os.replace(name, f'data/{name}')
 import sys; sys.path.insert(0, '.')
 import audit_language_confound as audit
 import metrics_v2
