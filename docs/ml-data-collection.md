@@ -47,6 +47,9 @@ python ml/scripts/pack_colab_data.py
 This takes the majority label per post (disagreements go to `collected_disputes.csv` for you to review), reports Cohen's kappa between annotators and the narrative prevalence in the random sample (`collected_report.json`), removes near-duplicates of existing training/eval texts, and writes `telegram_collected_train.jsonl` and `telegram_collected_calib.jsonl`. Re-upload the 14 files from `ml/colab_upload/files` to the Colab notebook, which picks the new files up automatically.
 
 ## Targets
+
+Note: the model is now binary-first (narrative vs neutral) with four merged hint groups, see `docs/ml-training-audit.md` section 9. Per-class targets below matter less than the total narrative count, the size of the random calibration set, and a second labeller.
+
 - 3,000+ labelled real posts, at least 300 narrative posts, from 15+ channels.
 - At least 3 posts per class for classes 7, 11 and 12 before we stop merging them into class 13.
 - Kappa >= 0.6 between two annotators on 300+ shared posts.

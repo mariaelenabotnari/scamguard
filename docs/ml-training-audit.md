@@ -103,3 +103,27 @@ That is not usable yet: precision is low because the benign class is under-repre
 Caveats: this is a single LLM annotator, not humans and not inter-annotator checked. Keep it as an evaluation set only (never train on it) and have a person re-check the 9 positives and borderline political-criticism posts.
 
 Note: `ml/data/labeling/telegram_extra_770.json` is a local export of collected posts and is git-ignored. To recreate it, export all messages from `backend/scamguard.db` (>= 25 characters, not deleted) except the ids in the blind set, ordered by message id; `apply_extra_labels.py` labels by that row order.
+
+## 9. Binary-first model with merged hint groups
+
+**What changed and why.** After about 3,800 labelled Telegram posts, only about 206 are narrative posts and most of the 13 classes have fewer than 35 of them (class 8 has 1, class 6 has 2). A 13-way head cannot be scored reliably on that. The model's main job is now the binary question *does this post push a known disinformation narrative, or not*, and the class becomes a coarse hint.
+
+| Group (model output) | Original classes |
+|---|---|
+| war_russia_mobilisation | 1, 5, 12 |
+| eu_nato_west | 2, 3 |
+| gov_election_delegitimisation | 4 |
+| other_narrative | 6, 7, 8, 9, 11, 13 |
+| benign | 10 |
+
+How it is used:
+- The **flag** is `1 - P(benign) > threshold`; the threshold is still picked on real benign Telegram calibration posts so that at most 5% are flagged.
+- The **group** is only a hint shown beside the flag, never a firm label.
+- The original 13-class label is kept in the data (`original_label`), so the grouping can be changed without relabelling.
+- The Colab notebook reports the flag first: precision, recall, `auroc` and `avg_precision` (threshold-free), then the group hint accuracy and the 5-way macro-F1 as secondary numbers.
+
+What the name means: these are *narrative-pushing vs neutral* labels from one annotator, not fact-checked fake vs real. Do not describe the output as "fake news detection".
+
+Smoke test (CPU, tiny training subset, MiniLM backbone, one epoch) ran every notebook cell end to end; its metric values are meaningless and are not results.
+
+Labelling plan from here: no more targeted labelling of rare classes; more random batches for the calibration set (about 500 posts needed), a second labeller on about 300 posts for agreement, and the full Colab run to check the flag.

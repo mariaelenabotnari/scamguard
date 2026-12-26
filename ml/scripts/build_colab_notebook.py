@@ -52,6 +52,19 @@ TG_TRAIN += load('telegram_collected_train')   # posts gathered and labelled wit
 TG_CALIB += load('telegram_collected_calib')
 for rows in [TG_TRAIN, TG_CALIB, EVAL['telegram_llm_labeled_150']]:
     for r in rows: r['text'] = clean_telegram_text(r['text'])   # same cleaning at train and test time
+
+# Binary-first design: the model's main job is "narrative-pushing vs. neutral" (flag = 1 - P(benign)).
+# The 13 classes are too thin for a reliable fine-grained head (most have <35 real posts), so they are merged into 3 hint groups.
+GROUP_OF = {10: 10,                      # benign / neutral
+            1: 1, 5: 1, 12: 1,           # war, Russia, mobilisation, Russophobia/identity
+            2: 2, 3: 2,                  # EU, NATO and the West
+            4: 4,                        # government and election delegitimisation
+            6: 13, 7: 13, 8: 13, 9: 13, 11: 13, 13: 13}   # everything else
+GROUP_NAME = {10: 'benign', 1: 'war_russia_mobilisation', 2: 'eu_nato_west', 4: 'gov_election_delegitimisation', 13: 'other_narrative'}
+for rows in [POOL, TG_TRAIN, TG_CALIB, EVAL['gold'], EVAL['telegram_llm_labeled_150']]:
+    for r in rows:
+        r.setdefault('original_label', r['primary_label'])
+        r['primary_label'] = GROUP_OF[r['original_label']]
 print(len(POOL), 'pool rows;', sum(r.get('needs_translation', False) for r in POOL), 'need translation;', len(CACHE), 'cached')""")
 
 md("## 1. Audit (v1 shortcut) and what the v2 pool looks like")
@@ -107,7 +120,8 @@ for name in ['train', 'val', 'test']:
 print(SPLITS['train'][0]['text'][:300])""")
 
 md("""## 4. Train `xlm-roberta-base` (class-weighted, early stopping on validation macro-F1)
-Classes with fewer than 20 training rows (7, 11, 12 in v1) cannot be learned. They are reported as **unsupported**, not hidden.""")
+Five outputs: benign plus four narrative *groups* (see the merge table above). The **flag** is the binary decision `1 - P(benign) > threshold`;
+the group is only a hint. Groups with fewer than 20 training rows would be reported as **unsupported**, not hidden.""")
 code("""import numpy as np
 from torch import nn
 from torch.utils.data import DataLoader
@@ -200,7 +214,9 @@ print(f'threshold={THRESH:.3f}; calib benign flagged={np.mean([p != 10 for p, r 
 
 md("""## 5. Honest evaluation
 `val`/`test` are translated claims and **still synthetic**. `gold` and the two Telegram sets are what matter. The Telegram rows are scored
-with the alert threshold; the other sets use plain argmax. `flag_precision` / `flag_recall` treat every non-benign label as "narrative".""")
+with the alert threshold; the other sets use plain argmax. `flag_precision` / `flag_recall` treat every non-benign label as "narrative" (the main result);
+`auroc` / `avg_precision` score the raw flag signal `1 - P(benign)` independent of the threshold; `group_hint_acc` is how often the group hint is right on
+true narrative posts that were flagged. `macro_f1_present` is the 5-way score and is secondary.""")
 code("""RESULTS = {}
 for k in ['val', 'test', 'gold', 'telegram_llm_labeled_150']:
     rows = SPLITS[k]
@@ -210,12 +226,19 @@ for k in ['val', 'test', 'gold', 'telegram_llm_labeled_150']:
     y = [r['primary_label'] for r in rows]
     RESULTS[k] = metrics_v2.report(y, p, [r['text'] for r in rows], [bool(r.get('is_disinformation')) for r in rows], k)
     tp = sum(a != 10 and b != 10 for a, b in zip(y, p)); fl = sum(b != 10 for b in p); po = sum(a != 10 for a in y)
-    RESULTS[k].update(flag_precision=round(tp / max(fl, 1), 3), flag_recall=round(tp / max(po, 1), 3), flagged=fl, positives=po, threshold=THRESH if k.startswith('telegram') else None)
-    m = RESULTS[k]; print(f"{k:26s} macroF1={m['macro_f1_present']} CI={m['macro_f1_95ci']} acc={m['accuracy']} majority={m['majority_baseline_acc']} | flagged {fl}/{len(rows)} positives {po} precision={m['flag_precision']} recall={m['flag_recall']} | trustworthy={m['split_is_trustworthy']}")
-print('Merged into class 13 because <50 training rows:', [7, 11, 12])""")
+    from sklearn.metrics import roc_auc_score, average_precision_score
+    yb = np.array([a != 10 for a in y]); sc = 1 - pr[:, BEN]
+    auroc = round(float(roc_auc_score(yb, sc)), 4) if 0 < yb.sum() < len(yb) else None
+    ap = round(float(average_precision_score(yb, sc)), 4) if yb.sum() else None
+    hit = [(a == b) for a, b in zip(y, p) if a != 10 and b != 10]
+    RESULTS[k].update(flag_precision=round(tp / max(fl, 1), 3), flag_recall=round(tp / max(po, 1), 3), flagged=fl, positives=po,
+                      auroc=auroc, avg_precision=ap, group_hint_acc=round(sum(hit) / len(hit), 3) if hit else None,
+                      threshold=THRESH if k.startswith('telegram') else None)
+    m = RESULTS[k]; print(f"{k:26s} macroF1={m['macro_f1_present']} CI={m['macro_f1_95ci']} acc={m['accuracy']} majority={m['majority_baseline_acc']} | FLAG: {fl}/{len(rows)} flagged, {po} positives, precision={m['flag_precision']} recall={m['flag_recall']} auroc={m['auroc']} ap={m['avg_precision']} group_hint_acc={m['group_hint_acc']} | trustworthy={m['split_is_trustworthy']}")
+print('Groups:', GROUP_NAME)""")
 
 md("## 6. Export (download and place in `ml/models/transformer_v2/`)")
-code("""json.dump({'labels': LABELS, 'merged_into_13': [7, 11, 12], 'unsupported': UNSUPPORTED, 'base_model': MODEL, 'max_len': MAXLEN, 'seed': SEED,
+code("""json.dump({'labels': LABELS, 'group_of_original_class': GROUP_OF, 'group_names': GROUP_NAME, 'unsupported': UNSUPPORTED, 'base_model': MODEL, 'max_len': MAXLEN, 'seed': SEED,
            'alert_threshold': THRESH, 'metrics': RESULTS, 'train_counts': {str(k): v for k, v in cnt.items()},
            'note': 'English disinformation rows were machine-translated (MarianMT). Telegram metrics are the honest ones.'},
           open('best/scamguard_meta.json', 'w'), indent=2)
