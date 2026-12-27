@@ -1,41 +1,41 @@
-import { Link } from 'react-router-dom';
-import { Icon } from '../../../components/ui';
-import type { WatchlistChannelDto } from '../../../dtos/channel.dto';
+import type { FollowedChannelDto } from '../../../dtos/channel.dto';
 
 export interface ChannelPickerProps {
-  channels: readonly WatchlistChannelDto[];
+  channels: readonly FollowedChannelDto[];
+  /** Channel ids; empty means all channels. */
+  selected: readonly string[];
+  onChange: (selected: readonly string[]) => void;
 }
 
-/** Step 1: the channels being followed. Adding, pausing and removing happen on the Channels page. */
-export function ChannelPicker({ channels }: ChannelPickerProps) {
+export function ChannelPicker({ channels, selected, onChange }: ChannelPickerProps) {
+  const chip = (isOn: boolean) =>
+    `rounded-full px-3 py-1 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
+      isOn ? 'bg-brand-700 text-white' : 'bg-surface-muted text-ink-secondary hover:bg-brand-100'
+    }`;
   return (
-    <div className="space-y-3">
-      {channels.length > 0 ? (
-        <ul className="flex flex-wrap gap-2" aria-label="Followed channels">
-          {channels.map((channel) => (
-            <li
-              key={channel.id}
-              title={channel.status === 'paused' ? 'Paused: not included below' : undefined}
-              className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                channel.status === 'active'
-                  ? 'bg-brand-100 text-brand-800'
-                  : 'bg-surface-muted text-ink-muted line-through'
-              }`}
-            >
-              {channel.handle}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="text-sm text-ink-muted">You are not following any channels yet.</p>
-      )}
-      <Link
-        to="/channels"
-        className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-700 hover:underline"
+    <div role="group" aria-label="Channels" className="flex flex-wrap gap-2">
+      <button
+        type="button"
+        aria-pressed={selected.length === 0}
+        onClick={() => onChange([])}
+        className={chip(selected.length === 0)}
       >
-        <Icon name={channels.length > 0 ? 'gear' : 'plus'} className="text-[11px]" />
-        <span>{channels.length > 0 ? 'Manage channels' : 'Add channels'}</span>
-      </Link>
+        All channels
+      </button>
+      {channels.map(({ id, handle }) => {
+        const isOn = selected.includes(id);
+        return (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={isOn}
+            onClick={() => onChange(isOn ? selected.filter((s) => s !== id) : [...selected, id])}
+            className={chip(isOn)}
+          >
+            {handle}
+          </button>
+        );
+      })}
     </div>
   );
 }

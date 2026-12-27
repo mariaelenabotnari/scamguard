@@ -14,9 +14,7 @@ describe('StyleguidePage (/styleguide)', () => {
       </MemoryRouter>,
     );
 
-    expect(
-      screen.getByRole('heading', { name: /scamguard design system/i }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /scamguard design system/i })).toBeInTheDocument();
 
     // Buttons & Badges
     expect(screen.getByRole('button', { name: /add channel/i })).toBeInTheDocument();
@@ -45,4 +43,3 @@ describe('StyleguidePage (/styleguide)', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
-

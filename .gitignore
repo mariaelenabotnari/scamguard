@@ -90,4 +90,4 @@ ml/data/collection/queries.txt
 ml/data/collection/batches/
 ml/data/collection/scores*.jsonl*
 ml/data/collection/score.log
-transformer_v2.zip
+transformer_v2*.zip

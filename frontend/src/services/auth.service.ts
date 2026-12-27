@@ -12,9 +12,7 @@ export class AuthService implements IAuthService {
   constructor(private readonly client: IHttpClient = httpClient) {}
 
   async login(input: LoginInputDto): Promise<void> {
-    sessionStore.set(
-      await this.client.post<LoginInputDto, AuthSessionDto>('/auth/login', input),
-    );
+    sessionStore.set(await this.client.post<LoginInputDto, AuthSessionDto>('/auth/login', input));
   }
 
   async register(input: RegisterInputDto): Promise<void> {

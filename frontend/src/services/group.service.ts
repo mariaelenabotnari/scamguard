@@ -1,0 +1,34 @@
+import type {
+  AlertDto,
+  AnalysisStatusDto,
+  GroupFilterDto,
+  PostGroupDetailDto,
+  PostGroupDto,
+  SearchResultsDto,
+} from '../dtos/group.dto';
+import { httpClient } from '../lib/api/http-client';
+
+function toQuery(filter: GroupFilterDto): string {
+  const params = new URLSearchParams();
+  if (filter.days) params.set('days', String(filter.days));
+  if (filter.channelIds?.length) params.set('channels', filter.channelIds.join(','));
+  if (filter.narrative) params.set('narrative', filter.narrative);
+  if (filter.flaggedOnly) params.set('flagged', 'true');
+  if (filter.query?.trim()) params.set('q', filter.query.trim());
+  const query = params.toString();
+  return query ? `?${query}` : '';
+}
+
+/** Messages that several channels posted, and what was found about them. */
+export const groupService = {
+  list: (filter: GroupFilterDto = {}) =>
+    httpClient.get<readonly PostGroupDto[]>(`/groups${toQuery(filter)}`),
+  detail: (id: string) => httpClient.get<PostGroupDetailDto>(`/groups/${encodeURIComponent(id)}`),
+  narratives: () => httpClient.get<Readonly<Record<string, string>>>('/narratives'),
+  alerts: () => httpClient.get<readonly AlertDto[]>('/alerts'),
+  dismissAlert: (id: string) =>
+    httpClient.post<object, void>(`/alerts/${encodeURIComponent(id)}/dismiss`, {}),
+  status: () => httpClient.get<AnalysisStatusDto>('/analysis/status'),
+  search: (query: string) =>
+    httpClient.get<SearchResultsDto>(`/search?q=${encodeURIComponent(query)}`),
+};

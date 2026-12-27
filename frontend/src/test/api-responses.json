@@ -26,9 +26,7 @@
         "flaggedGroupsCount": 1,
         "mainNarrative": "eu_nato_west"
       },
-      "scoreHistory": [
-        40
-      ]
+      "scoreHistory": [40]
     },
     {
       "id": "ch-first-news",
@@ -56,9 +54,7 @@
         "flaggedGroupsCount": 1,
         "mainNarrative": "eu_nato_west"
       },
-      "scoreHistory": [
-        40
-      ]
+      "scoreHistory": [40]
     }
   ],
   "/watchlist/ch-first-news": {
@@ -87,9 +83,7 @@
       "flaggedGroupsCount": 1,
       "mainNarrative": "eu_nato_west"
     },
-    "scoreHistory": [
-      40
-    ],
+    "scoreHistory": [40],
     "history": [
       {
         "day": "2026-12-27",
@@ -512,9 +506,7 @@
           "flaggedGroupsCount": 1,
           "mainNarrative": "eu_nato_west"
         },
-        "scoreHistory": [
-          40
-        ]
+        "scoreHistory": [40]
       },
       {
         "id": "ch-first-news",
@@ -542,9 +534,7 @@
           "flaggedGroupsCount": 1,
           "mainNarrative": "eu_nato_west"
         },
-        "scoreHistory": [
-          40
-        ]
+        "scoreHistory": [40]
       }
     ],
     "messages": [],

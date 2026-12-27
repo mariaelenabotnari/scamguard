@@ -2,7 +2,6 @@ import type { AuthSessionDto } from '../../dtos/auth.dto';
 import { sessionStore } from './session';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000/api/v1';
-const USE_MOCKS = import.meta.env.MODE === 'test';
 
 export class ApiError extends Error {
   constructor(
@@ -20,6 +19,8 @@ export class ApiError extends Error {
 export interface IHttpClient {
   get<TResponse>(path: string): Promise<TResponse>;
   post<TRequest, TResponse>(path: string, body: TRequest): Promise<TResponse>;
+  delete(path: string): Promise<void>;
+  download(path: string): Promise<Blob>;
 }
 
 async function toApiError(response: Response): Promise<ApiError> {
@@ -49,7 +50,20 @@ export class FetchHttpClient implements IHttpClient {
     return this.request<TResponse>(path, { method: 'POST', body: JSON.stringify(body) });
   }
 
+  delete(path: string): Promise<void> {
+    return this.request<void>(path, { method: 'DELETE' });
+  }
+
+  async download(path: string): Promise<Blob> {
+    return (await this.sendWithSession(path, { method: 'GET' })).blob();
+  }
+
   private async request<TResponse>(path: string, init: RequestInit): Promise<TResponse> {
+    const response = await this.sendWithSession(path, init);
+    return (response.status === 204 ? undefined : await response.json()) as TResponse;
+  }
+
+  private async sendWithSession(path: string, init: RequestInit): Promise<Response> {
     const tokenUsed = sessionStore.get()?.accessToken;
     let response = await this.send(path, init, tokenUsed);
 
@@ -63,7 +77,7 @@ export class FetchHttpClient implements IHttpClient {
     if (!response.ok) {
       throw await toApiError(response);
     }
-    return (await response.json()) as TResponse;
+    return response;
   }
 
   private async send(path: string, init: RequestInit, token?: string): Promise<Response> {
@@ -104,4 +118,3 @@ export class FetchHttpClient implements IHttpClient {
 }
 
 export const httpClient: IHttpClient = new FetchHttpClient();
-export const isMockMode = (): boolean => USE_MOCKS;

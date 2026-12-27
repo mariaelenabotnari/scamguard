@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCurrentUser } from '../../features/auth/useSession';
 import { authService } from '../../services/auth.service';
-import { layoutService } from '../../services/layout.service';
+import { layoutService, NAV_ITEMS } from '../../services/layout.service';
+import { AnalysisBanner } from './AnalysisBanner';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 
@@ -15,34 +17,16 @@ export function AppShell({ children }: AppShellProps) {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [unreadAlertsCount, setUnreadAlertsCount] = useState(0);
   const user = useCurrentUser();
 
   // The alerts badge shows the real number of open alerts, and nothing when there are none.
-  const navItems = layoutService
-    .getNavItems()
-    .map((item) =>
-      item.id === 'alerts' && unreadAlertsCount > 0
-        ? { ...item, badgeCount: unreadAlertsCount }
-        : item,
-    );
-
-  useEffect(() => {
-    let isMounted = true;
-    layoutService
-      .getShellSummary()
-      .then((data) => {
-        if (isMounted) {
-          setUnreadAlertsCount(data.unreadAlertsCount);
-        }
-      })
-      .catch(() => {
-        // The badge simply stays empty.
-      });
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+  const summary = useQuery({ queryKey: ['summary'], queryFn: layoutService.summary });
+  const unreadAlertsCount = summary.data?.unreadAlertsCount ?? 0;
+  const navItems = NAV_ITEMS.map((item) =>
+    item.id === 'alerts' && unreadAlertsCount > 0
+      ? { ...item, badgeCount: unreadAlertsCount }
+      : item,
+  );
 
   const handleSearchSubmit = (query: string) => {
     const trimmed = query.trim();
@@ -82,7 +66,10 @@ export function AppShell({ children }: AppShellProps) {
             onOpenAlerts={() => navigate('/alerts')}
           />
 
-          <main className="flex-1">{children}</main>
+          <main className="flex-1">
+            <AnalysisBanner />
+            {children}
+          </main>
         </div>
       </div>
     </div>

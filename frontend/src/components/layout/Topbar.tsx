@@ -64,8 +64,8 @@ export function Topbar({
             type="search"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search channels, messages or clusters..."
-            aria-label="Search channels, messages, or clusters"
+            placeholder="Search your channels and their posts"
+            aria-label="Search your channels and their posts"
             className="w-full bg-transparent text-xs font-medium text-ink-primary placeholder:text-ink-muted focus:outline-none"
           />
         </form>
@@ -109,12 +109,8 @@ export function Topbar({
                 className="absolute right-0 top-11 z-30 w-52 rounded-card border border-brand-100 bg-surface-card p-3 shadow-card animate-in fade-in zoom-in-95"
               >
                 <div className="border-b border-brand-100/60 pb-2.5">
-                  <p className="truncate text-xs font-bold text-ink-primary">
-                    {user.username}
-                  </p>
-                  <p className="truncate text-[11px] font-medium text-ink-muted">
-                    {user.email}
-                  </p>
+                  <p className="truncate text-xs font-bold text-ink-primary">{user.username}</p>
+                  <p className="truncate text-[11px] font-medium text-ink-muted">{user.email}</p>
                 </div>
 
                 <div className="pt-2">

@@ -4,11 +4,10 @@ import { GuestOnly, RequireAuth } from '../features/auth/components/RouteGuards'
 import { LoginPage } from '../features/auth/pages/LoginPage';
 import { RegisterPage } from '../features/auth/pages/RegisterPage';
 import { ChannelDetailPage } from '../features/channels/pages/ChannelDetailPage';
-import { ClusterComparePage } from '../features/clusters/pages/ClusterComparePage';
-import { ClustersListPage } from '../features/clusters/pages/ClustersListPage';
 import { DashboardPage } from '../features/dashboard/pages/DashboardPage';
+import { MessagePage } from '../features/messages/pages/MessagePage';
+import { MessagesPage } from '../features/messages/pages/MessagesPage';
 import { NotFoundPage } from '../features/misc/pages/NotFoundPage';
-import { RiskRankingPage } from '../features/ranking/pages/RiskRankingPage';
 import { SearchPage } from '../features/search/pages/SearchPage';
 import { StyleguidePage } from '../features/styleguide/pages/StyleguidePage';
 import { WatchlistPage } from '../features/watchlist/pages/WatchlistPage';
@@ -25,10 +24,9 @@ export function AppRoutes() {
         <Route path="/overview" element={<DashboardPage />} />
         <Route path="/channels" element={<WatchlistPage />} />
         <Route path="/channels/:channelId" element={<ChannelDetailPage />} />
-        <Route path="/clusters" element={<ClustersListPage />} />
-        <Route path="/clusters/:clusterId" element={<ClusterComparePage />} />
+        <Route path="/messages" element={<MessagesPage />} />
+        <Route path="/messages/:groupId" element={<MessagePage />} />
         <Route path="/search" element={<SearchPage />} />
-        <Route path="/ranking" element={<RiskRankingPage />} />
         <Route path="/alerts" element={<AlertsPage />} />
         <Route path="/styleguide" element={<StyleguidePage />} />
         <Route path="*" element={<NotFoundPage />} />

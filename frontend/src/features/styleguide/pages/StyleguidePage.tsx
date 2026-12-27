@@ -100,7 +100,10 @@ export function StyleguidePage() {
 
         {/* Badges & Tooltips */}
         <Card tone="banner">
-          <CardHeader title="Badges & Tooltips" subtitle="Risk bands, narrative tags, and hover info" />
+          <CardHeader
+            title="Badges & Tooltips"
+            subtitle="Risk bands, narrative tags, and hover info"
+          />
           <div className="flex flex-wrap items-center gap-3">
             <Badge variant="low" icon="circle-check">
               Low Risk (18)
@@ -128,7 +131,10 @@ export function StyleguidePage() {
         {/* Form Controls & Tabs */}
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
           <Card>
-            <CardHeader title="Inputs & Selects" subtitle="Accessible form fields with validation" />
+            <CardHeader
+              title="Inputs & Selects"
+              subtitle="Accessible form fields with validation"
+            />
             <div className="space-y-4">
               <Input
                 label="Search Channels or Messages"
@@ -192,11 +198,7 @@ export function StyleguidePage() {
         {/* Table & Empty State */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <div>
-            <Table
-              columns={SAMPLE_COLUMNS}
-              data={SAMPLE_ROWS}
-              rowKey={(row) => row.id}
-            />
+            <Table columns={SAMPLE_COLUMNS} data={SAMPLE_ROWS} rowKey={(row) => row.id} />
           </div>
           <EmptyState
             icon="satellite-dish"
@@ -247,12 +249,9 @@ export function StyleguidePage() {
             </>
           }
         >
-          <p>
-            4 channels posted near-identical claims within 9 minutes (cosine similarity 0.93).
-          </p>
+          <p>4 channels posted near-identical claims within 9 minutes (cosine similarity 0.93).</p>
         </Modal>
       </div>
     </div>
   );
 }
-
