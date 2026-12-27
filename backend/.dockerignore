@@ -4,3 +4,9 @@ __pycache__
 .mypy_cache
 .ruff_cache
 *.pyc
+*.db
+*.db-*
+sessions
+tests
+.env
+.secret_key

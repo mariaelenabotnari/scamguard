@@ -14,4 +14,5 @@ ScamGuard monitors public Telegram broadcast channels to detect coordinated disi
 
 ## 3. Data Flow and Access Control
 - All stored messages and analysis results are accessible exclusively through authenticated endpoints.
-- Role-based access control enforces access tiers (Admin, Journalist, Viewer).
+- An account stores an email address, a username and a hashed password, nothing else about the person.
+- Each account has its own channel list and dismissed alerts. Posts are public and compared across all accounts, so a shared message can show a channel that only another account follows. It never shows which account follows it.

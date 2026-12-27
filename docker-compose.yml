@@ -29,8 +29,14 @@ services:
         required: false
       - path: .env
         required: false
+    environment:
+      SQLITE_PATH: /app/data/scamguard.db
+      NARRATIVE_MODEL_DIR: /models/transformer_v2/best
     volumes:
       - ./sessions:/app/sessions
+      - backend_data:/app/data
+      # The fine-tuned model is not in git. An empty folder means posts are grouped but not labelled.
+      - ./ml/models/transformer_v2:/models/transformer_v2:ro
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     depends_on:
@@ -45,7 +51,6 @@ services:
     restart: unless-stopped
     environment:
       VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000/api/v1}
-      VITE_USE_MOCKS: ${VITE_USE_MOCKS:-false}
     ports:
       - "5173:5173"
     depends_on:
@@ -53,4 +58,5 @@ services:
 
 volumes:
   postgres_data:
+  backend_data:
 
