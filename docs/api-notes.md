@@ -13,6 +13,7 @@ Errors look like `{"error": {"code", "message", "details"}}`; `message` can be s
 | `POST /auth/logout` | Ends the session. |
 
 Access tokens last 30 minutes, refresh tokens 7 days (`ACCESS_TOKEN_EXPIRE_MINUTES`, `REFRESH_TOKEN_EXPIRE_DAYS`).
+The browser keeps the session until the tab is closed. Opening the site again starts at the register page.
 Email addresses are checked for format only: no message is sent, so owning the address is not proven.
 
 ## Channels of the signed-in account
@@ -33,7 +34,8 @@ Email addresses are checked for format only: no message is sent, so owning the a
 | `GET /groups` | Messages posted by several channels, at least one of them on your list. Filters: `days`, `channels` (comma-separated ids), `narrative`, `flagged`, `q`. |
 | `GET /groups/{id}` | Every post of one message with the words that differ from the first post. |
 | `GET /narratives` | Narrative keys and names. |
-| `GET /alerts`, `POST /alerts/{id}/dismiss` | Possible narratives posted by several channels. Dismissing is per account. |
+| `GET /alerts` | Possible narratives posted by several channels, newest first. Shown as notifications under the bell. |
+| `POST /alerts/{id}/dismiss`, `POST /alerts/dismiss-all` | Deletes one or all notifications, for this account only. |
 | `GET /search?q=` | Your channels, their posts and shared messages. |
 | `GET /analysis/status` | Whether posts are being compared now, and whether a narrative model is installed. |
 | `GET /export/download?scope=groups\|channels&format=csv\|json` | Downloads a file; `GET /export/quota` tells how many are left today. |

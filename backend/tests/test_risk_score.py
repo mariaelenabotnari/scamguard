@@ -5,7 +5,8 @@ from app.services.risk_score import SharedMessage, score_channels
 
 
 def _message(channels: dict[str, int], flagged: bool | None, narrative: str = "eu_nato_west") -> SharedMessage:
-    return SharedMessage(channels, dict.fromkeys(channels, 1), flagged, narrative if flagged else None)
+    by = None if flagged is None else frozenset(channels if flagged else ())
+    return SharedMessage(channels, dict.fromkeys(channels, 1), by, narrative if flagged else None)
 
 
 def _score(messages: list[SharedMessage], posts: int = 100) -> ChannelRiskDto:
@@ -61,3 +62,12 @@ def test_the_parts_add_up_and_unknown_is_said_openly() -> None:
     unchecked = _score([_message({"a": 0, "b": 60}, None)])
     assert unchecked.band == "unknown"
     assert "no narrative model is installed" in unchecked.summary
+
+
+def test_a_channel_is_not_blamed_for_another_channels_version_of_the_story() -> None:
+    times = {"a": 0, "b": 60}
+    slanted = SharedMessage(times, dict.fromkeys(times, 1), frozenset({"b"}), "eu_nato_west")
+    risks = score_channels({"a": 100, "b": 100}, [slanted] * 5, {"a": "@a", "b": "@b"})
+    assert (risks["a"].flagged_groups_count, risks["a"].points.narratives) == (0, 0)
+    assert (risks["b"].flagged_groups_count, risks["b"].points.narratives) == (5, 50)
+    assert risks["b"].points.partners == 0  # nobody else pushed the narrative

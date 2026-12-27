@@ -23,6 +23,8 @@ class GroupLabel:
     is_flagged: bool | None = None
     score: float | None = None
     narrative: str | None = None
+    # Ids of the posts whose own wording matches a narrative.
+    flagged_posts: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)

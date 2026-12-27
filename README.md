@@ -25,11 +25,11 @@ It gathers evidence for a person to check. "Possible narrative" means a message 
 
 ## What it does
 
-- **Accounts** with email, username and password. Every account has its own channel list and alerts.
-- **Shared messages**: each message that several channels posted is shown once, with who posted it, when, and which words were changed.
+- **Accounts** with email, username and password. Every account has its own channel list and notifications.
+- **Repeated messages**: each message that several channels posted is shown once, with who posted it, when, and which words were changed.
 - **Labels**: a fine-tuned multilingual model marks possible disinformation narratives.
 - **Risk score** from 0 to 100 per channel, with the parts it is made of.
-- **Alerts, search and export** (CSV or JSON).
+- **Notifications, search and export** (CSV or JSON).
 
 ## How it works
 
@@ -37,10 +37,10 @@ It gathers evidence for a person to check. "Possible narrative" means a message 
 flowchart LR
     A[Public Telegram channels] --> B[Download posts]
     B --> C[Compare posts of all channels]
-    C --> D[Shared messages]
+    C --> D[Repeated messages]
     D --> E[Label possible narratives]
     E --> F[Risk score per channel]
-    E --> G[Alerts]
+    E --> G[Notifications]
 ```
 
 Posts match when they are forwards of the same original, the same text, a lightly edited copy, or the same content in other words or another language. A text that negates the other one is not a match. The steps, the score and the tables behind them are described in [docs/data-flow.md](docs/data-flow.md), the API in [docs/api-notes.md](docs/api-notes.md).
@@ -134,7 +134,8 @@ Evaluated via `ml/scripts/train_round2_models.py` and `ml/scripts/evaluate_step2
 | **Gazeta.ru** | Benign news articles (Russian) | MIT License | Permissive academic reuse. |
 | **EUvsDisinfo** | Disinformation debunks (RO & RU) | CC BY-SA 4.0 / EU Open Data | European Commission reuse decision (2011/833/EU). |
 | **FAKEROM** | Romanian fake news research | Academic Research | Lucian Blaga University of Sibiu (`grants.ulbsibiu.ro/fakerom`). |
-| **`paraphrase-multilingual-MiniLM-L12-v2`** | Dense multilingual embeddings | Apache-2.0 | Open source (`sentence-transformers`, loaded via Hugging Face Hub). |
+| **`paraphrase-multilingual-mpnet-base-v2`** | Finds reworded and translated copies | Apache-2.0 | Open source (`sentence-transformers`, loaded via Hugging Face Hub). |
+| **`paraphrase-multilingual-MiniLM-L12-v2`** | Older benchmarks only | Apache-2.0 | Open source (`sentence-transformers`, loaded via Hugging Face Hub). |
 
 ---
 
@@ -183,7 +184,7 @@ Before the first start:
 1. Copy `.env.example` to `backend/.env`. Set `SQLITE_PATH=./scamguard.db` and fill in the Telegram values ([docs/telegram-setup.md](docs/telegram-setup.md)).
 2. Put the fine-tuned model in `ml/models/transformer_v2/best`, or point `NARRATIVE_MODEL_DIR` to it. Model files are not in git. Without them messages are grouped but not labelled.
 3. Download the sentence model once, to also find reworded and translated copies:
-   `python -c "from sentence_transformers import SentenceTransformer as S; S('sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2')"`
+   `python -c "from sentence_transformers import SentenceTransformer as S; S('sentence-transformers/paraphrase-multilingual-mpnet-base-v2')"`
 
 Then create an account in the app and add at least two channels. From the command line: `python -m app.cli collect --channel @name --account <username> --days 30`.
 

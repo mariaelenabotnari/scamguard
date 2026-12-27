@@ -80,6 +80,17 @@ def test_reworded_posts_need_the_meaning_model() -> None:
     assert [(m.first, m.second, m.kind) for m in found] == [("a", "b", "reworded")]
 
 
+def test_the_meaning_model_cannot_join_opposite_statements() -> None:
+    claim = "Guvernul va semna acordul privind livrarea gazelor până la sfârșitul acestei luni"
+    posts = [
+        Post("a", "one", 0, claim),
+        Post("b", "two", 60, claim.replace("va semna", "nu va semna")),
+    ]
+    # These models give nearly the same vector to both.
+    same = np.array([[1, 0], [1, 0]], dtype=np.float32)
+    assert find_matches(posts, lambda texts: same) == []
+
+
 def test_group_is_ordered_and_compared_with_the_first_post() -> None:
     posts = [
         Post("late", "three", 600, f"{STATEMENT}. Prețurile noi intră în vigoare luni."),
