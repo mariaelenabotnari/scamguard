@@ -16,3 +16,4 @@ ScamGuard monitors public Telegram broadcast channels to detect coordinated disi
 - All stored messages and analysis results are accessible exclusively through authenticated endpoints.
 - An account stores an email address, a username and a hashed password, nothing else about the person.
 - Each account has its own channel list and dismissed alerts. Posts are public and compared across all accounts, so a shared message can show a channel that only another account follows. It never shows which account follows it.
+- The app also stores public posts of the channels in `channel_directory.py`, even when no account follows them, to suggest channels that post the same messages. `SUGGESTED_CHANNELS=false` turns this off.
