@@ -127,17 +127,17 @@ def _score(
     elif unchecked:
         summary = (
             f"{_counted(len(shared), 'message')} also appeared in other channels. "
-            "They weren't checked for narratives because no narrative model is installed."
+            "They weren't checked for disinformation because no detection model is installed."
         )
     elif not flagged:
         summary = (
             f"{_counted(len(shared), 'message')} also appeared in other channels, "
-            "none of them matching a known disinformation narrative."
+            "none of them similar to known disinformation."
         )
     else:
         summary = (
             f"{len(flagged)} of {_counted(len(shared), 'message')} shared with other channels "
-            f"{'matches' if len(flagged) == 1 else 'match'} a possible disinformation narrative "
+            f"{'is' if len(flagged) == 1 else 'are'} possible disinformation "
             "in this channel's wording."
         )
         if times > 1:

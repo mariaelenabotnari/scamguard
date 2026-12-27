@@ -41,7 +41,7 @@ export function ChannelPairs({ groups, onOpen }: ChannelPairsProps) {
                 <strong>{plural(pair.messages, 'same message')}</strong>
                 {pair.flagged > 0 ? (
                   <span className="font-semibold text-status-dangerText">
-                    , {plural(pair.flagged, 'possible narrative')}
+                    , {pair.flagged} marked as possible disinformation
                   </span>
                 ) : null}
                 {' · usually '}

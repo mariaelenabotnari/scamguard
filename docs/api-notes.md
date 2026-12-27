@@ -34,7 +34,7 @@ Email addresses are checked for format only: no message is sent, so owning the a
 | `GET /groups` | Messages posted by several channels, at least one of them on your list. Filters: `days`, `channels` (comma-separated ids), `narrative`, `flagged`, `q`. |
 | `GET /groups/{id}` | Every post of one message with the words that differ from the first post. |
 | `GET /narratives` | Narrative keys and names. |
-| `GET /alerts` | Possible narratives posted by several channels, newest first. Shown as notifications under the bell. |
+| `GET /alerts` | Possible disinformation posted by several channels, newest first. Shown as notifications under the bell. |
 | `POST /alerts/{id}/dismiss`, `POST /alerts/dismiss-all` | Deletes one or all notifications, for this account only. |
 | `GET /search?q=` | Your channels, their posts and shared messages. |
 | `GET /analysis/status` | Whether posts are being compared now, and whether a narrative model is installed. |
@@ -42,6 +42,6 @@ Email addresses are checked for format only: no message is sent, so owning the a
 
 A group shows **all** channels that posted the message, including channels only other accounts follow. Those have `followed: false` and cannot be opened.
 
-`label.status` is `possible_narrative`, `no_narrative` or `not_checked` (no model installed). It never says that a message is false.
+`label.status` is `possible_narrative`, `no_narrative` or `not_checked` (no model installed). The app shows `possible_narrative` as "Possible disinformation". It never says that a message is false.
 
 The frontend tests use recorded answers in `frontend/src/test/api-responses.json`. A backend test fails when the API no longer matches them. To record again: `RECORD_API_RESPONSES=1 python -m pytest tests/test_frontend_contract.py` in `backend/`.

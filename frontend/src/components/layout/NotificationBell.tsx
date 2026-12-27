@@ -86,7 +86,7 @@ export function NotificationBell() {
           ) : null}
           {alerts.data?.length === 0 ? (
             <p className="px-4 py-6 text-center text-xs text-ink-muted">
-              Nothing new. Possible narratives posted by several channels appear here.
+              Nothing new. Possible disinformation posted by several channels appears here.
             </p>
           ) : null}
           <ul className="max-h-96 divide-y divide-brand-100 overflow-y-auto">

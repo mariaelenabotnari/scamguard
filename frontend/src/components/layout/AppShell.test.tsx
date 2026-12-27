@@ -92,6 +92,6 @@ describe('App shell', () => {
         body: { ...API['/analysis/status'], narrativeModelInstalled: false },
       },
     });
-    expect(await screen.findByText(/no narrative model is installed/i)).toBeInTheDocument();
+    expect(await screen.findByText(/no detection model is installed/i)).toBeInTheDocument();
   });
 });

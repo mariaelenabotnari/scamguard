@@ -2,7 +2,7 @@
 
 ScamGuard follows public Telegram channels in the Republic of Moldova and shows **which messages several channels post at the same time**, how quickly they follow each other, and which of those messages resemble known disinformation narratives.
 
-It gathers evidence for a person to check. "Possible narrative" means a message resembles known disinformation, never that it is proven false.
+It gathers evidence for a person to check. "Possible disinformation" means a message resembles known disinformation, never that it is proven false.
 
 ---
 
@@ -27,7 +27,7 @@ It gathers evidence for a person to check. "Possible narrative" means a message 
 
 - **Accounts** with email, username and password. Every account has its own channel list and notifications.
 - **Repeated messages**: each message that several channels posted is shown once, with who posted it, when, and which words were changed.
-- **Labels**: a fine-tuned multilingual model marks possible disinformation narratives.
+- **Labels**: a fine-tuned multilingual model marks possible disinformation and its topic.
 - **Risk score** from 0 to 100 per channel, with the parts it is made of.
 - **Notifications, search and export** (CSV or JSON).
 
@@ -38,7 +38,7 @@ flowchart LR
     A[Public Telegram channels] --> B[Download posts]
     B --> C[Compare posts of all channels]
     C --> D[Repeated messages]
-    D --> E[Label possible narratives]
+    D --> E[Label possible disinformation]
     E --> F[Risk score per channel]
     E --> G[Notifications]
 ```

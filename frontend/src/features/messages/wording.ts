@@ -24,8 +24,8 @@ export function formatDuration(seconds: number): string {
 }
 
 export function labelText(label: NarrativeLabelDto): string {
-  if (label.status === 'possible_narrative') return `Possible narrative: ${label.narrative}`;
-  return label.status === 'no_narrative' ? 'No known narrative' : 'Not checked';
+  if (label.status === 'possible_narrative') return `Possible disinformation: ${label.narrative}`;
+  return label.status === 'no_narrative' ? 'Nothing suspicious found' : 'Not checked';
 }
 
 export function plural(count: number, noun: string): string {

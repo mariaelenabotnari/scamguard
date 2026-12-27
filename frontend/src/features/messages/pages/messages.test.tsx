@@ -7,12 +7,12 @@ const detail = API['/groups/:id'];
 describe('Repeated messages', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('shows each message once, possible narratives first, with who posted it and when', async () => {
+  it('shows each message once, possible disinformation first, with who posted it and when', async () => {
     renderApp('/messages');
     const cards = await screen.findAllByRole('article');
     expect(cards).toHaveLength(API['/groups'].length);
     const first = within(cards[0]);
-    expect(first.getByText('Possible narrative: EU, NATO and the West')).toBeInTheDocument();
+    expect(first.getByText('Possible disinformation: EU, NATO and the West')).toBeInTheDocument();
     expect(first.getByRole('heading')).toHaveTextContent('3 channels posted this within 60 min');
     const channels = within(first.getByRole('list')).getAllByRole('listitem');
     expect(channels.map((c) => c.textContent)).toEqual([
@@ -28,7 +28,7 @@ describe('Repeated messages', () => {
     );
   });
 
-  it('filters by period and narrative', async () => {
+  it('filters by period and topic', async () => {
     const { requests } = renderApp('/messages');
     await screen.findAllByRole('article');
     expect(requests).toContain('GET /groups?days=7');
@@ -49,7 +49,9 @@ describe('Repeated messages', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'By channels' }));
     const pairs = within(screen.getByRole('list', { name: /repeat each other/i }));
     const [pair] = pairs.getAllByRole('button');
-    expect(pair).toHaveTextContent('@first_news@second_news2 same messages, 1 possible narrative');
+    expect(pair).toHaveTextContent(
+      '@first_news@second_news2 same messages, 1 marked as possible disinformation',
+    );
     fireEvent.click(pair);
     expect(await screen.findAllByRole('article')).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: /stop showing only/i }));

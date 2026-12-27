@@ -45,7 +45,7 @@ export function AnalysisBanner() {
       <span>
         {data.failed
           ? 'The last analysis stopped with an error, so results may be incomplete. The server log has the details.'
-          : 'No narrative model is installed on the server: messages are grouped but not checked for narratives.'}
+          : 'No detection model is installed on the server: messages are grouped but not checked for disinformation.'}
       </span>
     </p>
   );

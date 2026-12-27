@@ -48,7 +48,7 @@ export function ChannelRow({ channel, days, repeated }: ChannelRowProps) {
               {plural(repeated.total, 'repeated message')}
               {repeated.flagged > 0 ? (
                 <span className="block font-medium text-status-dangerText">
-                  {plural(repeated.flagged, 'possible narrative')}
+                  {repeated.flagged} marked as possible disinformation
                 </span>
               ) : null}
             </Link>

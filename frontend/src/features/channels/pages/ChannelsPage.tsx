@@ -73,7 +73,8 @@ export function ChannelsPage() {
                     >
                       <span>
                         <strong>{plural(all.length, 'message')}</strong> posted by several channels,{' '}
-                        <strong>{all.filter(isFlagged).length}</strong> with a possible narrative
+                        <strong>{all.filter(isFlagged).length}</strong> marked as possible
+                        disinformation
                       </span>
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-700">
                         See them <Icon name="arrow-right" className="text-[10px]" />

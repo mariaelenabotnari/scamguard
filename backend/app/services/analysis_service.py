@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 logger = get_logger("analysis")
 
 # Bump when matching, labelling or scoring changes: stored results are then computed again.
-ENGINE_VERSION = "4"
+ENGINE_VERSION = "5"
 UNFINISHED = "unfinished"
 ANALYSED_DAYS = 60
 SCORED_DAYS = 30
@@ -111,7 +111,7 @@ class AnalysisService:
         engine: str,
     ) -> None:
         groups = build_groups(posts, find_matches(posts, embedder))
-        on_stage("Checking shared messages for narratives")
+        on_stage("Checking repeated messages for disinformation")
         labels = self._label(groups)
         labelled = [
             LabelledGroup(group_id, group, label)

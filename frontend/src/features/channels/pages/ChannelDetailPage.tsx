@@ -12,7 +12,7 @@ import { RiskBadge } from '../components/RiskBadge';
 import { ScoreTrend } from '../components/ScoreTrend';
 
 const PARTS: readonly { key: keyof ChannelRiskDto['points']; label: string; max: number }[] = [
-  { key: 'narratives', label: 'Shares possible narratives', max: 50 },
+  { key: 'narratives', label: 'Shares possible disinformation', max: 50 },
   { key: 'partners', label: 'Same partner again and again', max: 20 },
   { key: 'speed', label: 'Posted close together', max: 15 },
   { key: 'sharedPosts', label: 'Part of its posts that is shared', max: 15 },
@@ -109,7 +109,7 @@ export function ChannelDetailPage() {
                         <span className="text-ink-muted">
                           {plural(partner.sharedGroupsCount, 'message')}
                           {partner.flaggedGroupsCount > 0
-                            ? `, ${partner.flaggedGroupsCount} with a possible narrative`
+                            ? `, ${partner.flaggedGroupsCount} marked as possible disinformation`
                             : ''}
                           {' · usually '}
                           {formatDuration(partner.medianGapSeconds)} apart

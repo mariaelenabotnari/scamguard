@@ -13,11 +13,11 @@ import { ChannelPairs } from '../components/ChannelPairs';
 import { GroupList } from '../components/GroupList';
 import { isFlagged } from '../wording';
 
-type SortKey = 'narratives' | 'newest' | 'channels' | 'fastest';
+type SortKey = 'flagged' | 'newest' | 'channels' | 'fastest';
 
 const newest = (a: PostGroupDto, b: PostGroupDto) => b.firstPostedAt.localeCompare(a.firstPostedAt);
 const SORTS: Record<SortKey, (a: PostGroupDto, b: PostGroupDto) => number> = {
-  narratives: (a, b) => Number(isFlagged(b)) - Number(isFlagged(a)) || newest(a, b),
+  flagged: (a, b) => Number(isFlagged(b)) - Number(isFlagged(a)) || newest(a, b),
   newest,
   channels: (a, b) => b.channelsCount - a.channelsCount || newest(a, b),
   fastest: (a, b) => a.spanSeconds - b.spanSeconds,
@@ -30,7 +30,7 @@ export function MessagesPage() {
   const [params, setParams] = useSearchParams();
   const [show, setShow] = useState('all');
   const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<SortKey>('narratives');
+  const [sort, setSort] = useState<SortKey>('flagged');
   const query = useDeferredValue(search);
 
   const days = params.get('days') ?? DEFAULT_DAYS;
@@ -46,7 +46,7 @@ export function MessagesPage() {
       return next;
     });
 
-  const narratives = useQuery({ queryKey: ['narratives'], queryFn: groupService.narratives });
+  const topics = useQuery({ queryKey: ['narratives'], queryFn: groupService.narratives });
   const groups = useQuery({
     queryKey: ['groups', { days, channels, show, query }],
     queryFn: () =>
@@ -91,8 +91,14 @@ export function MessagesPage() {
             onChange={(e) => setShow(e.target.value)}
             options={[
               { value: 'all', label: 'All messages' },
-              { value: 'flagged', label: 'Possible narratives' },
-              ...Object.entries(narratives.data ?? {}).map(([value, label]) => ({ value, label })),
+              { value: 'flagged', label: 'Possible disinformation, any topic' },
+              {
+                label: 'Possible disinformation about',
+                options: Object.entries(topics.data ?? {}).map(([value, label]) => ({
+                  value,
+                  label,
+                })),
+              },
             ]}
           />
           <Select
@@ -100,7 +106,7 @@ export function MessagesPage() {
             value={sort}
             onChange={(e) => setSort(e.target.value as SortKey)}
             options={[
-              { value: 'narratives', label: 'Narratives first' },
+              { value: 'flagged', label: 'Possible disinformation first' },
               { value: 'newest', label: 'Newest first' },
               { value: 'channels', label: 'Most channels' },
               { value: 'fastest', label: 'Fastest spread' },

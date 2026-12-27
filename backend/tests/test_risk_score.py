@@ -61,7 +61,7 @@ def test_the_parts_add_up_and_unknown_is_said_openly() -> None:
     assert _score([], posts=0).band == "unknown"
     unchecked = _score([_message({"a": 0, "b": 60}, None)])
     assert unchecked.band == "unknown"
-    assert "no narrative model is installed" in unchecked.summary
+    assert "no detection model is installed" in unchecked.summary
 
 
 def test_a_channel_is_not_blamed_for_another_channels_version_of_the_story() -> None:

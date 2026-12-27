@@ -21,7 +21,7 @@ NARRATIVE_NAMES = {
     "war_russia_mobilisation": "War, Russia and mobilisation",
     "eu_nato_west": "EU, NATO and the West",
     "gov_election_delegitimisation": "Government and elections",
-    "other_narrative": "Other narrative",
+    "other_narrative": "Other topics",
 }
 
 # Same cleaning as ml/scripts/text_clean.py and ml/tools/eval_flag.py; a test compares them.
