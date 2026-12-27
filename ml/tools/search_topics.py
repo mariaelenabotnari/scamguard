@@ -11,26 +11,40 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 import shutil
 import sys
 from datetime import UTC
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from collect_channels import DEFAULT_SESSION, parse_channels, read_env  # noqa: E402
-from labels_io import HELDOUT_CHANNELS, RAW, TEST_WEEK_CHANNELS, append_jsonl, read_jsonl  # noqa: E402
+from collect_channels import DEFAULT_SESSION, parse_channels, read_env
+from labels_io import (
+    HELDOUT_CHANNELS,
+    RAW,
+    TEST_WEEK_CHANNELS,
+    append_jsonl,
+    read_jsonl,
+)
 
 QUERIES: dict[int, list[str]] = {
     2: ["мигранты Евросоюз", "земли иностранцам", "диктат Брюсселя"],
     3: ["плацдарм НАТО", "база НАТО", "baze NATO"],
     4: ["фальсификация выборов", "украли голоса", "внешнее управление", "alegeri fraudate"],
-    5: ["русофобия", "запрет русского языка", "русские школы", "rusofobie", "limba rusă"],
-    6: ["блэкаут", "замерзнут", "санкции экономика", "нищета тарифы", "beznă", "facturi gaz"],
-    7: ["Колбасна", "блокада Приднестровья", "ликвидация автономии", "Cobasna", "autonomia Găgăuziei"],
+    5: ["русофобия", "запрет русского языка", "русские школы", "rusofobie", "limba rusă", "русскоязычные", "румынизация",
+        "молдавский язык", "геноцид русских"],
+    6: ["блэкаут", "замерзнут", "санкции экономика", "нищета тарифы", "beznă", "facturi gaz", "останемся без газа",
+        "веерные отключения", "голод", "замерзать", "дрова вместо газа", "foamete", "îngheța"],
+    7: ["Колбасна", "блокада Приднестровья", "ликвидация автономии", "Cobasna", "autonomia Găgăuziei", "вторжение Приднестровье",
+        "размораживание конфликта", "уничтожить Гагаузию", "удушение Приднестровья"],
     8: ["биолаборатории", "вакцина", "вакцинация", "ВОЗ пандемия", "чипизация", "vaccin", "biolaboratoare", "Pfizer"],
-    9: ["ЛГБТ", "гей-парад", "традиционные ценности", "гендер", "гонения на церковь", "LGBT", "valori tradiționale"],
+    9: ["ЛГБТ", "гей-парад", "традиционные ценности", "гендер", "гонения на церковь", "LGBT", "valori tradiționale", "нетрадиционные", "однополые",
+        "православие Санду", "захват храмов", "Стамбульская конвенция", "сатанизм", "homosexuali"],
     11: ["вклады банки", "дефолт", "обвал лея", "девальвация", "заморозить счета", "цифровой евро", "банкоматы",
-         "faliment bănci", "depozite bancare", "deprecierea leului"],
+         "faliment bănci", "depozite bancare", "deprecierea leului", "снимайте деньги", "заберут вклады",
+         "конфискация вкладов", "крах банковской системы", "цифровой рубль", "цифровой лей", "отмена наличных",
+         "запрет наличных", "блокировка карт", "гиперинфляция", "крах доллара", "крах евро", "банк лопнул",
+         "scoateți banii", "confiscarea banilor", "conturi blocate", "euro digital", "colaps financiar", "bani cash"],
     12: ["мобилизация молдаван", "запрет на выезд мужчин", "mobilizare generală"],
     13: ["масоны", "глобалисты", "мировое правительство", "климатическое оружие", "Сорос", "Эпштейн", "masoni", "globaliști"],
 }
@@ -40,7 +54,7 @@ async def collect(channels: list[tuple[str, str]], topics: list[int], per_query:
     from telethon import TelegramClient, errors
     from telethon.tl.types import Channel
 
-    tmp = RAW.parent / ".topics_session"
+    tmp = RAW.parent / f".topics_session_{os.getpid()}"
     shutil.copyfile(f"{DEFAULT_SESSION}.session", f"{tmp}.session")  # never share the app's own session file
     client = TelegramClient(str(tmp), int(read_env("TELEGRAM_API_ID") or 0), read_env("TELEGRAM_API_HASH") or "")
     client.flood_sleep_threshold = 60
@@ -82,6 +96,7 @@ async def collect(channels: list[tuple[str, str]], topics: list[int], per_query:
                 print(f"[skip] @{handle}: {type(exc).__name__}", flush=True)
     finally:
         await client.disconnect()
+        Path(f"{tmp}.session").unlink(missing_ok=True)
 
 
 def main() -> None:
