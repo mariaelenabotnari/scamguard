@@ -6,8 +6,7 @@ from fastapi import APIRouter, Query
 
 from app.core.dependencies import (
     AlertServiceDep,
-    AuthServiceDep,
-    BearerTokenDep,
+    CurrentUserDep,
     ScoringServiceDep,
 )
 from app.dtos.scoring_dto import (
@@ -22,6 +21,7 @@ scoring_router = APIRouter(prefix="/api/v1", tags=["scoring-and-alerts"])
 
 @scoring_router.get("/coordination-groups", response_model=list[CoordinationGroupDto])
 def list_coordination_groups(
+    user: CurrentUserDep,
     scoring_service: ScoringServiceDep,
 ) -> list[CoordinationGroupDto]:
     return scoring_service.get_channel_coordination_groups()
@@ -31,6 +31,7 @@ def list_coordination_groups(
 @scoring_router.get("/channels/ranking", response_model=list[RankedChannelDto])
 @scoring_router.get("/channels/ranked", response_model=list[RankedChannelDto])
 def list_ranked_channels(
+    user: CurrentUserDep,
     scoring_service: ScoringServiceDep,
     min_score: Annotated[int, Query(ge=0, le=100)] = 0,
     narrative: Annotated[str | None, Query()] = None,
@@ -38,18 +39,9 @@ def list_ranked_channels(
     return scoring_service.list_ranked_channels(min_score=min_score, narrative=narrative)
 
 
-@scoring_router.post("/ranking/recalculate", response_model=list[RankedChannelDto])
-def recalculate_ranked_channels(
-    scoring_service: ScoringServiceDep,
-    auth_service: AuthServiceDep,
-    token: BearerTokenDep,
-) -> list[RankedChannelDto]:
-    auth_service.require_roles(token, ("journalist", "admin"))
-    return scoring_service.recalculate_all_scores()
-
-
 @scoring_router.get("/channels/{channel_id}", response_model=ChannelDetailDto)
 def get_channel_detail(
+    user: CurrentUserDep,
     channel_id: str,
     scoring_service: ScoringServiceDep,
 ) -> ChannelDetailDto:
@@ -58,6 +50,7 @@ def get_channel_detail(
 
 @scoring_router.get("/alerts", response_model=list[AlertItemDto])
 def list_alerts(
+    user: CurrentUserDep,
     alert_service: AlertServiceDep,
     severity: Annotated[str | None, Query()] = None,
     status: Annotated[str | None, Query()] = None,
@@ -67,6 +60,7 @@ def list_alerts(
 
 @scoring_router.post("/alerts/{alert_id}/dismiss", response_model=AlertItemDto)
 def dismiss_alert(
+    user: CurrentUserDep,
     alert_id: str,
     alert_service: AlertServiceDep,
 ) -> AlertItemDto:

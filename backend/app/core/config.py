@@ -1,5 +1,8 @@
 """Application configuration settings loaded from environment variables."""
 
+import secrets
+from pathlib import Path
+
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -23,12 +26,9 @@ class Settings(BaseSettings):
     )
     default_parameter_version: str = "v1.4"
     max_collection_interval_minutes: int = 10
-    smtp_host: str | None = None
-    smtp_port: int = 587
-    smtp_user: str | None = None
-    smtp_password: str | None = None
-    smtp_from: str = "noreply@scamguard.md"
-    smtp_tls: bool = True
+    secret_key: str | None = None
+    access_token_expire_minutes: int = Field(default=30, ge=1)
+    refresh_token_expire_days: int = Field(default=7, ge=1)
     telegram_api_id: int | None = None
     telegram_api_hash: str | None = None
     telegram_phone: str | None = None
@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     @field_validator(
-        "telegram_api_id", "telegram_api_hash", "telegram_phone", "smtp_host", mode="before"
+        "telegram_api_id", "telegram_api_hash", "telegram_phone", "secret_key", mode="before"
     )
     @classmethod
     def _blank_to_none(cls, value: object) -> object:
@@ -51,3 +51,24 @@ class Settings(BaseSettings):
 
 def get_settings() -> Settings:
     return Settings()
+
+
+_LOCAL_SECRET_FILE = Path(__file__).resolve().parents[2] / ".secret_key"
+
+
+def resolve_secret_key(settings: Settings, local_file: Path = _LOCAL_SECRET_FILE) -> str:
+    """The key that signs login tokens.
+
+    Uses SECRET_KEY when it is a real one. In development a random key is created once and kept
+    in a git-ignored file, so there is never a shared default that could be used to forge logins.
+    """
+    configured = settings.secret_key or ""
+    if len(configured.encode("utf-8")) >= 32 and not configured.startswith("change-me"):
+        return configured
+    if settings.environment.strip().lower() in ("production", "prod"):
+        raise RuntimeError("Set SECRET_KEY to a random value of at least 32 characters.")
+    if local_file.exists():
+        return local_file.read_text(encoding="ascii").strip()
+    generated = secrets.token_hex(32)
+    local_file.write_text(generated, encoding="ascii")
+    return generated

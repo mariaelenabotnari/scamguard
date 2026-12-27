@@ -5,9 +5,11 @@ from app.api.routes.health_routes import get_health, get_v1_health, get_v1_meta
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.logging import StructuredJsonFormatter
-from app.db.database import DatabaseManager
+from app.db.database import MIGRATIONS_DIR, DatabaseManager
 from app.main import create_app
 from app.services.health_service import HealthService
+
+LATEST_REVISION = max(p.stem for p in MIGRATIONS_DIR.glob("[0-9]*.py"))
 
 
 def test_health_service_returns_ok_and_meta_dtos() -> None:
@@ -22,7 +24,7 @@ def test_health_service_returns_ok_and_meta_dtos() -> None:
 
     meta = service.get_meta()
     assert meta.app_name == "Scamguard API"
-    assert meta.schema_revision == "0008_live_telegram_collector"
+    assert meta.schema_revision == LATEST_REVISION
     assert meta.active_parameter_version == "v1.4"
     assert meta.max_collection_interval_minutes == 10
 
@@ -30,7 +32,7 @@ def test_health_service_returns_ok_and_meta_dtos() -> None:
 def test_database_migrations_create_initial_tables_and_seed_parameters() -> None:
     db_manager = DatabaseManager(":memory:")
     revision = db_manager.run_migrations()
-    assert revision == "0008_live_telegram_collector"
+    assert revision == LATEST_REVISION
 
     cursor = db_manager.connection.cursor()
     cursor.execute("SELECT version, collection_interval_minutes FROM parameter_sets")
@@ -79,4 +81,4 @@ def test_health_and_meta_routes_are_registered_and_delegate_to_service() -> None
     assert get_health(health_service=service).status == "ok"
     assert get_v1_health(health_service=service).status == "ok"
     meta = get_v1_meta(health_service=service)
-    assert meta.schema_revision == "0008_live_telegram_collector"
+    assert meta.schema_revision == LATEST_REVISION

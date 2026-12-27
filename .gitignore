@@ -13,6 +13,7 @@ dashboard_design.*
 .env
 .env.*
 !.env.example
+.secret_key
 
 # Telegram sessions
 *.session

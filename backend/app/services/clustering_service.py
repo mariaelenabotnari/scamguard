@@ -20,7 +20,6 @@ from app.repositories.user_repository import IParameterRepository
 from app.services.narrative_classifier_service import INarrativeClassifierService
 from app.services.similarity_service import ISimilarityService
 
-
 # Newest messages analysed per run. Pair detection stops early on the time window,
 # so this can be much larger than the old 1000 without scanning the whole archive.
 MAX_ANALYSED_MESSAGES = 5000

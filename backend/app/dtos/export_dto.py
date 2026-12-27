@@ -6,13 +6,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 ExportFormat = Literal["csv", "json"]
 ExportScope = Literal["clusters", "channels"]
-AccountTier = Literal["new_account", "verified_researcher"]
 
 
 class ExportQuotaDto(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
-    account_tier: AccountTier = Field(..., alias="accountTier")
     max_rows_per_export: int = Field(..., alias="maxRowsPerExport")
     daily_exports_limit: int = Field(..., alias="dailyExportsLimit")
     daily_exports_used: int = Field(..., alias="dailyExportsUsed")

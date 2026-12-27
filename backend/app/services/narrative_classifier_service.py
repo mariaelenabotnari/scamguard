@@ -477,10 +477,6 @@ class NarrativeClassifierService:
             )
             for rule in _NARRATIVE_CATEGORIES
         }
-        max_disinfo_kw_hits = max(
-            (cnt for cid, cnt in kw_hits_by_cat.items() if cid != 10),
-            default=0,
-        )
 
         cat_scores: list[tuple[_CategoryRule, float, bool]] = []
         for rule in _NARRATIVE_CATEGORIES:

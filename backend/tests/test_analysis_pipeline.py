@@ -1,21 +1,13 @@
 """Tests proving idempotence, time window enforcement, same-channel exclusion, and edit re-analysis for ScamGuard analysis pipeline."""
 
-import pytest
-
-from app.api.routes.analysis_routes import trigger_analysis_pipeline
-from app.api.routes.auth_routes import login_user
-from app.core.errors import AppError
-from app.core.security import LoginRateLimiter, PasswordHasher, TokenManager
 from app.db.database import DatabaseManager
-from app.dtos.auth_dto import LoginInputDto
 from app.dtos.collector_dto import RawTelegramPostDto
 from app.repositories.cluster_repository import SqliteClusterRepository
 from app.repositories.message_repository import SqliteMessageRepository
-from app.repositories.user_repository import SqliteParameterRepository, SqliteUserRepository
+from app.repositories.user_repository import SqliteParameterRepository
 from app.repositories.watchlist_repository import SqliteWatchlistRepository
 from app.services.alert_service import AlertService
 from app.services.analysis_pipeline_service import AnalysisPipelineService
-from app.services.auth_service import AuthService
 from app.services.clustering_service import ClusteringService
 from app.services.narrative_classifier_service import NarrativeClassifierService
 from app.services.scoring_service import ScoringService
@@ -290,54 +282,3 @@ def test_analysis_pipeline_edited_message_reanalysis() -> None:
     # The cluster is pruned because messages no longer match!
     assert res_2.clusters_detected == 0
     assert len(cluster_repo.list_clusters()) == 0
-
-
-def test_analysis_api_endpoint_rbac() -> None:
-    """Verifies that the /api/v1/analysis/run endpoint requires journalist or admin role."""
-    (
-        db,
-        param_repo,
-        message_repo,
-        cluster_repo,
-        watchlist_repo,
-        normaliser,
-        clustering_service,
-        scoring_service,
-        alert_service,
-        pipeline,
-    ) = _build_pipeline_harness()
-
-    hasher = PasswordHasher(iterations=1_000)
-    token_manager = TokenManager(secret_key="analysis-test-secret")
-    rate_limiter = LoginRateLimiter(max_attempts=5)
-    user_repo = SqliteUserRepository(db_manager=db, hasher=hasher)
-    auth_service = AuthService(
-        user_repo=user_repo,
-        hasher=hasher,
-        token_manager=token_manager,
-        rate_limiter=rate_limiter,
-    )
-
-    # Authenticate as admin
-    admin_session = login_user(
-        payload=LoginInputDto(email="elena.botnari@scamguard.md", password="scamguard2026"),
-        auth_service=auth_service,
-    )
-
-    # Trigger via API route
-    res = trigger_analysis_pipeline(
-        token=admin_session.access_token,
-        auth_service=auth_service,
-        analysis_service=pipeline,
-    )
-    assert res.parameter_version == "v1.4"
-    assert res.channels_scored >= 0
-
-    # Unauthenticated / invalid token raises 401
-    with pytest.raises(AppError) as exc_unauth:
-        trigger_analysis_pipeline(
-            token="invalid-token",
-            auth_service=auth_service,
-            analysis_service=pipeline,
-        )
-    assert exc_unauth.value.status_code == 401

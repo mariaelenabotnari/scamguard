@@ -4,12 +4,6 @@ from pathlib import Path
 
 import pytest
 
-from app.api.routes.scoring_routes import (
-    dismiss_alert,
-    get_channel_detail,
-    list_alerts,
-    list_ranked_channels,
-)
 from app.core.errors import AppError
 from app.db.database import DatabaseManager
 from app.services.alert_service import AlertService
@@ -140,9 +134,9 @@ def test_ranking_channel_detail_and_alerts_routes(isolated_db: DatabaseManager) 
     alert_service = AlertService(db_manager=isolated_db)
 
     # Clean unseeded database verification
-    initial_items = list_ranked_channels(scoring_service=scoring_service, min_score=0, narrative=None)
+    initial_items = scoring_service.list_ranked_channels()
     assert initial_items == []
-    initial_alerts = list_alerts(alert_service=alert_service, severity=None, status=None)
+    initial_alerts = alert_service.list_alerts()
     assert initial_alerts == []
 
     # Populate test channels and cluster coordination
@@ -188,7 +182,7 @@ def test_ranking_channel_detail_and_alerts_routes(isolated_db: DatabaseManager) 
         narrative_tag="Energy crisis and tariffs",
     )
 
-    items = list_ranked_channels(scoring_service=scoring_service, min_score=0, narrative=None)
+    items = scoring_service.list_ranked_channels()
     assert len(items) >= 4
     scores = [item.score for item in items]
     assert scores == sorted(scores, reverse=True)
@@ -199,11 +193,11 @@ def test_ranking_channel_detail_and_alerts_routes(isolated_db: DatabaseManager) 
         assert item.narrative_risk in ("low", "medium", "high")
         assert isinstance(item.has_sufficient_data, bool)
 
-    filtered = list_ranked_channels(scoring_service=scoring_service, min_score=50, narrative=None)
+    filtered = scoring_service.list_ranked_channels(min_score=50)
     assert all(ch.score >= 50 for ch in filtered)
 
     channel_id = items[0].id
-    detail = get_channel_detail(channel_id=channel_id, scoring_service=scoring_service)
+    detail = scoring_service.get_channel_detail(channel_id)
     assert detail.id == channel_id
     assert detail.explanation.summary
     assert 0 <= detail.coordination_score <= 100
@@ -218,15 +212,15 @@ def test_ranking_channel_detail_and_alerts_routes(isolated_db: DatabaseManager) 
     assert len(coord_groups[0].channel_ids) >= 2
 
     with pytest.raises(AppError) as exc_info:
-        get_channel_detail(channel_id="non-existent-channel", scoring_service=scoring_service)
+        scoring_service.get_channel_detail("non-existent-channel")
     assert exc_info.value.code == "RESOURCE_NOT_FOUND"
     assert exc_info.value.status_code == 404
 
-    alerts = list_alerts(alert_service=alert_service, severity=None, status=None)
+    alerts = alert_service.list_alerts()
     assert len(alerts) >= 1
 
     target_alert_id = alerts[0].id
-    dismissed = dismiss_alert(alert_id=target_alert_id, alert_service=alert_service)
+    dismissed = alert_service.dismiss_alert(target_alert_id)
     assert dismissed.status == "dismissed"
 
 

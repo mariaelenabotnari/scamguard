@@ -1,9 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { AppRoutes } from '../../../app/router';
+import { signInForTest } from '../../../test/session';
 
 describe('StyleguidePage (/styleguide)', () => {
+  beforeEach(signInForTest);
+
   it('renders all design system primitives and opens evidence modal', () => {
     render(
       <MemoryRouter initialEntries={['/styleguide']}>

@@ -1,9 +1,12 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { AppRoutes } from '../../../app/router';
+import { signInForTest } from '../../../test/session';
 
 describe('Investigation Views (AlertsPage, ChannelDetailPage, ClusterComparePage)', () => {
+  beforeEach(signInForTest);
+
   it('renders AlertsPage with severity filter and dismisses an alert', async () => {
     render(
       <MemoryRouter initialEntries={['/alerts']}>

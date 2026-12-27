@@ -3,10 +3,11 @@
 from datetime import UTC, datetime, timedelta
 
 from app.dtos.collector_dto import RawTelegramPostDto
+from app.repositories.cluster_repository import SqliteClusterRepository
 from tests.test_analysis_pipeline import _build_pipeline_harness
 
 
-def _seed(now: datetime) -> tuple:
+def _seed(now: datetime) -> SqliteClusterRepository:
     harness = _build_pipeline_harness()
     _, _, message_repo, cluster_repo, watchlist_repo, normaliser, *_, pipeline = harness
     for cid, handle in (
@@ -43,18 +44,18 @@ def _seed(now: datetime) -> tuple:
         message_repo.save_message(post, normaliser.normalise(post.raw_text))
 
     pipeline.run_analysis_pipeline()
-    return cluster_repo, None
+    return cluster_repo
 
 
 def test_period_filter_hides_clusters_older_than_window() -> None:
-    cluster_repo, _ = _seed(datetime.now(UTC))
+    cluster_repo = _seed(datetime.now(UTC))
     assert len(cluster_repo.list_clusters()) == 2
     assert len(cluster_repo.list_clusters(days=7)) == 1
     assert len(cluster_repo.list_clusters(days=30)) == 2
 
 
 def test_channel_filter_keeps_clusters_but_shows_all_participants() -> None:
-    cluster_repo, _ = _seed(datetime.now(UTC))
+    cluster_repo = _seed(datetime.now(UTC))
     only_ch3 = cluster_repo.list_clusters(channel_ids=["ch-3"])
     assert len(only_ch3) == 1
     only_ch1 = cluster_repo.list_clusters(channel_ids=["ch-1"])

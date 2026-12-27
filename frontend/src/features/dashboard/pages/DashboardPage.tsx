@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { AppShell } from '../../../components/layout';
 import { Button, Card, EmptyState, Icon, Skeleton } from '../../../components/ui';
 import type { WatchlistChannelDto } from '../../../dtos/channel.dto';
-import { authService } from '../../../services/auth.service';
 import { channelService, type IChannelService } from '../../../services/channel.service';
 import { clusterService, type IClusterService } from '../../../services/cluster.service';
 import { ChannelPicker } from '../components/ChannelPicker';
@@ -71,10 +70,6 @@ export function DashboardPage({
   const periodLabel = PERIOD_OPTIONS.find((p) => p.days === days)?.label ?? `${days} days`;
 
   const handleRefresh = async () => {
-    if (!authService.hasSession()) {
-      setRefreshMessage('Sign in to fetch the newest posts from Telegram.');
-      return;
-    }
     setIsRefreshing(true);
     setRefreshMessage(null);
     try {

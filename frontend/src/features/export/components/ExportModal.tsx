@@ -48,7 +48,6 @@ export function ExportModal({ defaultEntity = 'clusters', service = exportServic
     }
   };
 
-  const isNewAccount = quota?.accountTier === 'new_account';
 
   return (
     <>
@@ -95,9 +94,6 @@ export function ExportModal({ defaultEntity = 'clusters', service = exportServic
                   <Icon name="shield-halved" className="mr-1.5 text-brand-500" />
                   Account Export Quota
                 </span>
-                <Badge variant={isNewAccount ? 'medium' : 'success'}>
-                  {isNewAccount ? 'New Account Cap (<7d)' : 'Verified Researcher'}
-                </Badge>
               </div>
               <p className="mt-1.5 text-ink-secondary">
                 Max rows per export:{' '}

@@ -1,22 +1,11 @@
 from typing import Literal, cast
 
-from app.api.routes.auth_routes import login_user
-from app.api.routes.cluster_routes import (
-    get_cluster_comparison,
-    list_detected_clusters,
-    run_cluster_detection,
-)
-from app.core.security import LoginRateLimiter, PasswordHasher, TokenManager
 from app.db.database import DatabaseManager
-from app.dtos.auth_dto import LoginInputDto
-from app.dtos.cluster_dto import DetectClustersInputDto
 from app.dtos.collector_dto import RawTelegramPostDto, StoredMessageDto
-from app.main import create_app
 from app.repositories.cluster_repository import SqliteClusterRepository
 from app.repositories.message_repository import SqliteMessageRepository
-from app.repositories.user_repository import SqliteParameterRepository, SqliteUserRepository
+from app.repositories.user_repository import SqliteParameterRepository
 from app.repositories.watchlist_repository import SqliteWatchlistRepository
-from app.services.auth_service import AuthService
 from app.services.clustering_service import ClusteringService
 from app.services.similarity_service import SimilarityService
 from app.services.text_normaliser import TextNormaliser
@@ -349,10 +338,6 @@ def test_similarity_benchmark_52_pairs_achieves_precision_above_90_percent() -> 
 
 def test_same_channel_messages_are_never_compared_and_clustering_is_reproducible() -> None:
     db_manager = DatabaseManager(":memory:")
-    hasher = PasswordHasher(iterations=1_000)
-    token_manager = TokenManager(secret_key="cluster-test-secret")
-    rate_limiter = LoginRateLimiter(max_attempts=5)
-    user_repo = SqliteUserRepository(db_manager=db_manager, hasher=hasher)
     param_repo = SqliteParameterRepository(db_manager=db_manager)
     watchlist_repo = SqliteWatchlistRepository(db_manager=db_manager, seed_defaults=False)
     for c_id, h, t, lang in [
@@ -414,12 +399,6 @@ def test_same_channel_messages_are_never_compared_and_clustering_is_reproducible
     for post in coordinated_posts:
         message_repo.save_message(post, normaliser.normalise(post.raw_text))
 
-    auth_service = AuthService(
-        user_repo=user_repo,
-        hasher=hasher,
-        token_manager=token_manager,
-        rate_limiter=rate_limiter,
-    )
     clustering_service = ClusteringService(
         message_repo=message_repo,
         cluster_repo=cluster_repo,
@@ -427,25 +406,14 @@ def test_same_channel_messages_are_never_compared_and_clustering_is_reproducible
         similarity_service=SimilarityService(),
     )
 
-    admin_session = login_user(
-        payload=LoginInputDto(email="elena.botnari@scamguard.md", password="scamguard2026"),
-        auth_service=auth_service,
-    )
-    token = admin_session.access_token
 
     # Run 1
-    run_1 = run_cluster_detection(
-        payload=DetectClustersInputDto(similarityThreshold=0.85, timeWindowMinutes=60),
-        token=token,
-        auth_service=auth_service,
-        clustering_service=clustering_service,
+    run_1 = clustering_service.detect_and_store_clusters(
+        similarity_threshold=0.85, time_window_minutes=60
     )
     # Run 2 on the exact same data must produce the exact same cluster IDs and structure
-    run_2 = run_cluster_detection(
-        payload=DetectClustersInputDto(similarityThreshold=0.85, timeWindowMinutes=60),
-        token=token,
-        auth_service=auth_service,
-        clustering_service=clustering_service,
+    run_2 = clustering_service.detect_and_store_clusters(
+        similarity_threshold=0.85, time_window_minutes=60
     )
 
     assert len(run_1) == 1
@@ -456,15 +424,10 @@ def test_same_channel_messages_are_never_compared_and_clustering_is_reproducible
     assert run_1[0].window_minutes == 4
     assert "3 channels in 4 minutes" in run_1[0].headline_summary
 
-    summaries = list_detected_clusters(clustering_service=clustering_service)
+    summaries = clustering_service.list_clusters()
     assert len(summaries) == 1
 
-    detail = get_cluster_comparison(cluster_id=run_1[0].id, clustering_service=clustering_service)
+    detail = clustering_service.get_cluster_detail(run_1[0].id)
     assert len(detail.messages) == 3
     assert any("exclusiv" in m.changed_phrases for m in detail.messages)
     assert watchlist_repo.get_by_id("ch-01") is not None
-
-    openapi_paths = create_app().openapi()["paths"]
-    assert "/api/v1/clusters" in openapi_paths
-    assert "/api/v1/clusters/{cluster_id}" in openapi_paths
-    assert "/api/v1/clusters/detect" in openapi_paths

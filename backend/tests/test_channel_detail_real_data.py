@@ -1,6 +1,7 @@
 """Channel profiles must be built from real cluster data only, never canned examples."""
 
 from app.dtos.collector_dto import RawTelegramPostDto
+from app.services.scoring_service import ScoringService
 from tests.test_analysis_pipeline import _build_pipeline_harness
 
 TEXT = (
@@ -8,7 +9,7 @@ TEXT = (
 )
 
 
-def _setup():
+def _setup() -> ScoringService:
     harness = _build_pipeline_harness()
     _, _, message_repo, _, watchlist_repo, normaliser, _, scoring_service, _, pipeline = harness
     for cid, handle in (

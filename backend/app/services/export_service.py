@@ -10,7 +10,6 @@ from typing import Protocol
 from app.core.errors import AppError
 from app.db.database import DatabaseManager
 from app.dtos.export_dto import (
-    AccountTier,
     ExportFormat,
     ExportQuotaDto,
     ExportReceiptDto,
@@ -19,14 +18,16 @@ from app.dtos.export_dto import (
 from app.services.clustering_service import IClusteringService
 from app.services.scoring_service import IScoringService
 
+DAILY_EXPORTS_LIMIT = 50
+MAX_ROWS_PER_EXPORT = 5000
+
 
 class IExportService(Protocol):
-    def get_quota(self, actor_key: str, role: str) -> ExportQuotaDto: ...
+    def get_quota(self, user_id: str) -> ExportQuotaDto: ...
 
     def trigger_export(
         self,
-        actor_key: str,
-        role: str,
+        user_id: str,
         scope: ExportScope,
         export_format: ExportFormat,
     ) -> tuple[ExportReceiptDto, str]: ...
@@ -45,16 +46,7 @@ class ExportService(IExportService):
         self._scoring_service = scoring_service
         self._clustering_service = clustering_service
 
-    def _determine_tier(self, role: str) -> AccountTier:
-        if role in ("journalist", "admin"):
-            return "verified_researcher"
-        return "new_account"
-
-    def get_quota(self, actor_key: str, role: str) -> ExportQuotaDto:
-        tier = self._determine_tier(role)
-        daily_limit = 50 if tier == "verified_researcher" else 3
-        max_rows = 5000 if tier == "verified_researcher" else 250
-
+    def get_quota(self, user_id: str) -> ExportQuotaDto:
         today_prefix = datetime.now(UTC).strftime("%Y-%m-%d")
         conn = self._db.connection
         row = conn.execute(
@@ -63,39 +55,32 @@ class ExportService(IExportService):
             FROM export_usage
             WHERE actor_key = ? AND exported_at LIKE ?
             """,
-            (actor_key, f"{today_prefix}%"),
+            (user_id, f"{today_prefix}%"),
         ).fetchone()
 
         used_today = int(row["used_today"]) if row is not None else 0
 
         return ExportQuotaDto(
-            accountTier=tier,
-            maxRowsPerExport=max_rows,
-            dailyExportsLimit=daily_limit,
+            maxRowsPerExport=MAX_ROWS_PER_EXPORT,
+            dailyExportsLimit=DAILY_EXPORTS_LIMIT,
             dailyExportsUsed=used_today,
         )
 
     def trigger_export(
         self,
-        actor_key: str,
-        role: str,
+        user_id: str,
         scope: ExportScope,
         export_format: ExportFormat,
     ) -> tuple[ExportReceiptDto, str]:
-        quota = self.get_quota(actor_key=actor_key, role=role)
+        quota = self.get_quota(user_id=user_id)
         if quota.daily_exports_used >= quota.daily_exports_limit:
-            msg = (
-                f"Daily export quota ({quota.daily_exports_limit}) "
-                f"exceeded for {quota.account_tier}."
-            )
             raise AppError(
                 code="EXPORT_QUOTA_EXCEEDED",
-                message=msg,
+                message=f"You have used all {quota.daily_exports_limit} exports for today.",
                 status_code=429,
                 details={
                     "daily_limit": quota.daily_exports_limit,
                     "daily_used": quota.daily_exports_used,
-                    "account_tier": quota.account_tier,
                 },
             )
 
@@ -198,8 +183,8 @@ class ExportService(IExportService):
             """,
             (
                 str(uuid.uuid4()),
-                actor_key,
-                quota.account_tier,
+                user_id,
+                "account",
                 scope,
                 export_format,
                 rows_count,

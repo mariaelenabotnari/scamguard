@@ -1,11 +1,14 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { AppRoutes } from '../../../app/router';
+import { signInForTest } from '../../../test/session';
 import type { IRankingService } from '../../../services/ranking.service';
 import { RiskRankingPage } from './RiskRankingPage';
 
 describe('RiskRankingPage (feat/fe-risk-ranking)', () => {
+  beforeEach(signInForTest);
+
   it('renders channels sorted by coordination risk score with risk badges, sparklines, and explanation modal', async () => {
     render(
       <MemoryRouter initialEntries={['/ranking']}>

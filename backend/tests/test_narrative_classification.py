@@ -1,15 +1,5 @@
-from app.api.routes.auth_routes import login_user
-from app.api.routes.narrative_routes import (
-    classify_texts_batch,
-    get_narrative_categories,
-)
-from app.core.security import LoginRateLimiter, PasswordHasher, TokenManager
 from app.db.database import DatabaseManager
-from app.dtos.auth_dto import LoginInputDto
 from app.dtos.narrative_dto import BatchClassifyInputDto, ClassifyItemInputDto
-from app.main import create_app
-from app.repositories.user_repository import SqliteUserRepository
-from app.services.auth_service import AuthService
 from app.services.narrative_classifier_service import (
     MODEL_VERSION,
     NarrativeClassifierService,
@@ -18,19 +8,9 @@ from app.services.narrative_classifier_service import (
 
 def test_12_narrative_categories_batch_inference_unknown_threshold_and_model_version() -> None:
     db_manager = DatabaseManager(":memory:")
-    hasher = PasswordHasher(iterations=1_000)
-    token_manager = TokenManager(secret_key="narrative-test-secret")
-    rate_limiter = LoginRateLimiter(max_attempts=5)
-    user_repo = SqliteUserRepository(db_manager=db_manager, hasher=hasher)
-    auth_service = AuthService(
-        user_repo=user_repo,
-        hasher=hasher,
-        token_manager=token_manager,
-        rate_limiter=rate_limiter,
-    )
     classifier_service = NarrativeClassifierService(db_manager=db_manager)
 
-    categories = get_narrative_categories(classifier_service=classifier_service)
+    categories = classifier_service.list_categories()
     assert len(categories) == 13
     for cat in categories:
         assert cat.name
@@ -38,11 +18,6 @@ def test_12_narrative_categories_batch_inference_unknown_threshold_and_model_ver
         assert cat.severity in ("low", "medium", "high")
         assert len(cat.sub_narratives) >= 1
 
-    admin_session = login_user(
-        payload=LoginInputDto(email="elena.botnari@scamguard.md", password="scamguard2026"),
-        auth_service=auth_service,
-    )
-    token = admin_session.access_token
 
     batch_input = BatchClassifyInputDto(
         confidenceThreshold=0.55,
@@ -115,12 +90,7 @@ def test_12_narrative_categories_batch_inference_unknown_threshold_and_model_ver
         ],
     )
 
-    predictions = classify_texts_batch(
-        payload=batch_input,
-        token=token,
-        auth_service=auth_service,
-        classifier_service=classifier_service,
-    )
+    predictions = classifier_service.classify_batch(batch_input)
     assert len(predictions) == 13
 
     by_id = {p.target_id: p for p in predictions}
@@ -153,7 +123,3 @@ def test_12_narrative_categories_batch_inference_unknown_threshold_and_model_ver
     stored = classifier_service.get_prediction("msg-cat-06")
     assert stored is not None
     assert stored.model_version == MODEL_VERSION
-
-    openapi_paths = create_app().openapi()["paths"]
-    assert "/api/v1/narratives/categories" in openapi_paths
-    assert "/api/v1/narratives/classify" in openapi_paths

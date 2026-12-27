@@ -6,7 +6,7 @@ from app.core.dependencies import get_auth_service, get_collector_service
 from app.dtos.watchlist_dto import WatchlistChannelDto
 from app.main import create_app
 from app.services.telegram_client import UnconfiguredTelegramClientAdapter
-from tests.test_auth import _build_services
+from tests.support import build_auth_service
 
 
 class _RecordingCollector:
@@ -32,7 +32,7 @@ class _RecordingCollector:
 def _login(client: TestClient) -> dict[str, str]:
     res = client.post(
         "/api/v1/auth/login",
-        json={"email": "ion.rusu@scamguard.md", "password": "journalist2026"},
+        json={"identifier": "ion_rusu", "password": "journalist2026"},
     )
     assert res.status_code == 200
     return {"Authorization": f"Bearer {res.json()['accessToken']}"}
@@ -40,7 +40,7 @@ def _login(client: TestClient) -> dict[str, str]:
 
 def test_add_channel_resolves_on_telegram_and_backfills_30_days() -> None:
     app = create_app()
-    auth_service = _build_services()
+    auth_service = build_auth_service()
     collector = _RecordingCollector()
     app.dependency_overrides[get_auth_service] = lambda: auth_service
     app.dependency_overrides[get_collector_service] = lambda: collector

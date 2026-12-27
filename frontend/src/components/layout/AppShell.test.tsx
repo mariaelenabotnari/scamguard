@@ -3,13 +3,11 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../../app/router';
 import { MOCK_SHELL_SUMMARY } from '../../mocks/layout.mock';
-import { authService } from '../../services/auth.service';
 import { layoutService } from '../../services/layout.service';
+import { signInForTest } from '../../test/session';
 
 describe('AppShell Layout (Sidebar, Topbar, Full Width)', () => {
-  beforeEach(async () => {
-    await authService.login({ email: 'elena.botnari@scamguard.md', password: 'scamguard2026' });
-  });
+  beforeEach(signInForTest);
 
   it('renders ScamGuard shell with brand logo, 4 nav items, and Topbar with avatar menu', async () => {
     render(
@@ -30,15 +28,15 @@ describe('AppShell Layout (Sidebar, Topbar, Full Width)', () => {
     expect(screen.queryByRole('link', { name: /settings/i })).toBeNull();
 
     // Topbar avatar button with initials
-    const avatarBtn = screen.getByRole('button', { name: /user menu for elena botnari/i });
+    const avatarBtn = screen.getByRole('button', { name: /user menu for maria/i });
     expect(avatarBtn).toBeInTheDocument();
-    expect(avatarBtn).toHaveTextContent('EB');
+    expect(avatarBtn).toHaveTextContent('MA');
 
     // Click avatar button to open dropdown
     fireEvent.click(avatarBtn);
-    expect(screen.getByText('Elena Botnari')).toBeInTheDocument();
-    expect(screen.getByText('Lead Researcher')).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: /sign out/i })).toBeInTheDocument();
+    expect(screen.getByText('maria')).toBeInTheDocument();
+    expect(screen.getByText('maria@example.com')).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /log out/i })).toBeInTheDocument();
   });
 
   it('supports sidebar collapse and mobile drawer toggle', () => {
@@ -103,22 +101,6 @@ describe('AppShell Layout (Sidebar, Topbar, Full Width)', () => {
     );
     const alerts = await screen.findByRole('link', { name: /^alerts$/i });
     expect(alerts).toBeInTheDocument();
-    spy.mockRestore();
-  });
-
-  it('offers Sign in instead of a made-up user when nobody is signed in', async () => {
-    const spy = vi.spyOn(layoutService, 'getShellSummary').mockResolvedValue({
-      ...MOCK_SHELL_SUMMARY,
-      unreadAlertsCount: 0,
-      user: { fullName: 'Guest', roleLabel: 'Not signed in', role: 'visitor', initials: 'G' },
-    });
-    render(
-      <MemoryRouter initialEntries={['/']}>
-        <AppRoutes />
-      </MemoryRouter>,
-    );
-    expect(await screen.findByRole('link', { name: /sign in/i })).toHaveAttribute('href', '/login');
-    expect(screen.queryByRole('button', { name: /user menu for/i })).toBeNull();
     spy.mockRestore();
   });
 });

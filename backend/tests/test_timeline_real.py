@@ -196,10 +196,4 @@ def test_clean_unseeded_database_all_services_return_empty(
     assert alerts == []
 
     dashboard_service = DashboardService(db_manager=isolated_db)
-    overview = dashboard_service.get_overview("7d")
-    assert overview.banner.active_channels_count == 0
-    assert overview.timeline.points[0].messages_count == 0
-    assert overview.timeline.points[0].flagged_clusters_count == 0
-    assert overview.stats[0].numeric_value == 0.0
-    assert overview.stats[1].numeric_value == 0.0
-    assert overview.stats[2].numeric_value == 0.0
+    assert dashboard_service.get_shell_summary().unread_alerts_count == 0

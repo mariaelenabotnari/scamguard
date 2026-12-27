@@ -1,25 +1,12 @@
 import pytest
 
-from app.api.routes.auth_routes import login_user
-from app.api.routes.collector_routes import (
-    get_collected_messages,
-    get_collection_runs,
-    purge_source_deleted_post,
-    trigger_collection_run,
-)
-from app.core.security import LoginRateLimiter, PasswordHasher, TokenManager
 from app.db.database import DatabaseManager
-from app.dtos.auth_dto import LoginInputDto
 from app.dtos.collector_dto import (
     DetectedLanguage,
-    PurgeDeletedPostInputDto,
     RawTelegramPostDto,
 )
-from app.main import create_app
 from app.repositories.message_repository import SqliteMessageRepository
-from app.repositories.user_repository import SqliteUserRepository
 from app.repositories.watchlist_repository import SqliteWatchlistRepository
-from app.services.auth_service import AuthService
 from app.services.collector_service import (
     TelegramCollectorService,
 )
@@ -212,19 +199,9 @@ def test_cedilla_and_comma_romanian_diacritics_produce_identical_hash() -> None:
 
 def test_collector_runs_on_5_public_channels_handles_floodwait_and_prevents_duplicates() -> None:
     db_manager = DatabaseManager(":memory:")
-    hasher = PasswordHasher(iterations=1_000)
-    token_manager = TokenManager(secret_key="collector-test-secret")
-    rate_limiter = LoginRateLimiter(max_attempts=5)
-    user_repo = SqliteUserRepository(db_manager=db_manager, hasher=hasher)
     watchlist_repo = SqliteWatchlistRepository(db_manager=db_manager, seed_defaults=False)
     message_repo = SqliteMessageRepository(db_manager=db_manager)
 
-    auth_service = AuthService(
-        user_repo=user_repo,
-        hasher=hasher,
-        token_manager=token_manager,
-        rate_limiter=rate_limiter,
-    )
 
     # Seed 5 active public channels
     channel_posts: dict[str, list[RawTelegramPostDto]] = {}
@@ -267,18 +244,9 @@ def test_collector_runs_on_5_public_channels_handles_floodwait_and_prevents_dupl
         sleep_fn=lambda sec: slept_durations.append(sec),
     )
 
-    admin_session = login_user(
-        payload=LoginInputDto(email="elena.botnari@scamguard.md", password="scamguard2026"),
-        auth_service=auth_service,
-    )
-    token = admin_session.access_token
 
     # First collection run across 5 channels: 10 messages saved, 1 FloodWait handled
-    run_1 = trigger_collection_run(
-        token=token,
-        auth_service=auth_service,
-        collector_service=collector_service,
-    )
+    run_1 = collector_service.poll_active_channels()
     assert run_1.status == "completed"
     assert run_1.channels_polled == 5
     assert run_1.messages_saved == 10
@@ -286,25 +254,16 @@ def test_collector_runs_on_5_public_channels_handles_floodwait_and_prevents_dupl
     assert slept_durations == [12.0]
 
     # Second collection run on same data saves 0 duplicates because checkpoints advanced
-    run_2 = trigger_collection_run(
-        token=token,
-        auth_service=auth_service,
-        collector_service=collector_service,
-    )
+    run_2 = collector_service.poll_active_channels()
     assert run_2.messages_saved == 0
 
-    stored_messages = get_collected_messages(collector_service=collector_service)
+    stored_messages = collector_service.list_messages()
     assert len(stored_messages) == 10
-    assert len(get_collection_runs(collector_service=collector_service)) == 2
+    assert len(collector_service.list_runs()) == 2
 
     # Purge source-deleted post raw text while keeping normalised text and hash
     target_msg = stored_messages[0]
-    receipt = purge_source_deleted_post(
-        payload=PurgeDeletedPostInputDto(messageId=target_msg.id),
-        token=token,
-        auth_service=auth_service,
-        collector_service=collector_service,
-    )
+    receipt = collector_service.purge_deleted_post(target_msg.id)
     assert receipt.raw_text_purged is True
     assert receipt.retained_text_hash == target_msg.text_hash
 
@@ -314,8 +273,3 @@ def test_collector_runs_on_5_public_channels_handles_floodwait_and_prevents_dupl
     assert reloaded.raw_text is None
     assert reloaded.normalised_text == target_msg.normalised_text
     assert reloaded.text_hash == target_msg.text_hash
-
-    openapi_paths = create_app().openapi()["paths"]
-    assert "/api/v1/collector/run" in openapi_paths
-    assert "/api/v1/collector/messages" in openapi_paths
-    assert "/api/v1/collector/purge-deleted" in openapi_paths

@@ -1,11 +1,14 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { AppRoutes } from '../../../app/router';
+import { signInForTest } from '../../../test/session';
 import type { IClusterService } from '../../../services/cluster.service';
 import { ClustersListPage } from './ClustersListPage';
 
 describe('ClustersListPage (feat/fe-clusters-list)', () => {
+  beforeEach(signInForTest);
+
   it('renders detected clusters with N channels in M minutes headline, narrative tags, first/last times, and channel avatars', async () => {
     render(
       <MemoryRouter initialEntries={['/clusters']}>

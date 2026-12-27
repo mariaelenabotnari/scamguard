@@ -1,14 +1,20 @@
+import type { AuthSessionDto } from '../../dtos/auth.dto';
+import { sessionStore } from './session';
+
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000/api/v1';
 const USE_MOCKS = import.meta.env.MODE === 'test';
 
-let activeAccessToken: string | null = null;
-
-export function setAuthAccessToken(token: string | null): void {
-  activeAccessToken = token;
-}
-
-export function getAuthAccessToken(): string | null {
-  return activeAccessToken;
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: string = 'UNKNOWN',
+    /** Messages for single form fields, e.g. `{ email: 'This email already has an account.' }`. */
+    readonly fields: Readonly<Record<string, string>> = {},
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
 }
 
 export interface IHttpClient {
@@ -16,62 +22,84 @@ export interface IHttpClient {
   post<TRequest, TResponse>(path: string, body: TRequest): Promise<TResponse>;
 }
 
-async function extractErrorMessage(response: Response, fallback: string): Promise<string> {
+async function toApiError(response: Response): Promise<ApiError> {
   try {
-    const body = (await response.json()) as { error?: { message?: string } };
-    if (body?.error?.message) {
-      return body.error.message;
+    const { error } = (await response.json()) as {
+      error?: { code?: string; message?: string; details?: { fields?: Record<string, string> } };
+    };
+    if (error?.message) {
+      return new ApiError(error.message, response.status, error.code, error.details?.fields);
     }
   } catch {
-    // Ignore non-JSON error bodies
+    // Not one of our JSON errors.
   }
-  return fallback;
+  return new ApiError(`Something went wrong (${response.status}).`, response.status);
 }
 
 export class FetchHttpClient implements IHttpClient {
+  private refreshing: Promise<boolean> | null = null;
+
   constructor(private readonly baseUrl: string = API_BASE_URL) {}
 
-  private buildHeaders(includeJsonContentType = false): Record<string, string> {
-    const headers: Record<string, string> = {
-      Accept: 'application/json',
-    };
-    if (includeJsonContentType) {
-      headers['Content-Type'] = 'application/json';
-    }
-    if (activeAccessToken) {
-      headers.Authorization = `Bearer ${activeAccessToken}`;
-    }
-    return headers;
+  get<TResponse>(path: string): Promise<TResponse> {
+    return this.request<TResponse>(path, { method: 'GET' });
   }
 
-  async get<TResponse>(path: string): Promise<TResponse> {
-    const response = await fetch(`${this.baseUrl}${path}`, {
-      headers: this.buildHeaders(false),
-    });
+  post<TRequest, TResponse>(path: string, body: TRequest): Promise<TResponse> {
+    return this.request<TResponse>(path, { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  private async request<TResponse>(path: string, init: RequestInit): Promise<TResponse> {
+    const tokenUsed = sessionStore.get()?.accessToken;
+    let response = await this.send(path, init, tokenUsed);
+
+    // The access token is short-lived: renew it once and repeat the request.
+    if (response.status === 401 && tokenUsed && !path.startsWith('/auth/')) {
+      const alreadyRenewed = sessionStore.get()?.accessToken !== tokenUsed;
+      if (alreadyRenewed || (await this.refresh())) {
+        response = await this.send(path, init, sessionStore.get()?.accessToken);
+      }
+    }
     if (!response.ok) {
-      const msg = await extractErrorMessage(
-        response,
-        `HTTP GET ${path} failed with status ${response.status}`,
-      );
-      throw new Error(msg);
+      throw await toApiError(response);
     }
     return (await response.json()) as TResponse;
   }
 
-  async post<TRequest, TResponse>(path: string, body: TRequest): Promise<TResponse> {
-    const response = await fetch(`${this.baseUrl}${path}`, {
+  private async send(path: string, init: RequestInit, token?: string): Promise<Response> {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (init.body) headers['Content-Type'] = 'application/json';
+    if (token) headers.Authorization = `Bearer ${token}`;
+    try {
+      return await fetch(`${this.baseUrl}${path}`, { ...init, headers });
+    } catch {
+      throw new ApiError('Cannot reach the server. Is the backend running?', 0, 'NETWORK');
+    }
+  }
+
+  /** Renews the session once, however many requests are waiting for it. */
+  private refresh(): Promise<boolean> {
+    this.refreshing ??= this.doRefresh().finally(() => {
+      this.refreshing = null;
+    });
+    return this.refreshing;
+  }
+
+  private async doRefresh(): Promise<boolean> {
+    const refreshToken = sessionStore.get()?.refreshToken;
+    if (!refreshToken) return false;
+    const response = await this.send('/auth/refresh', {
       method: 'POST',
-      headers: this.buildHeaders(true),
-      body: JSON.stringify(body),
+      body: JSON.stringify({ refreshToken }),
     });
-    if (!response.ok) {
-      const msg = await extractErrorMessage(
-        response,
-        `HTTP POST ${path} failed with status ${response.status}`,
-      );
-      throw new Error(msg);
+    if (response.ok) {
+      sessionStore.set((await response.json()) as AuthSessionDto);
+      return true;
     }
-    return (await response.json()) as TResponse;
+    if (response.status === 401) {
+      sessionStore.set(null);
+    }
+    return false;
   }
 }
 

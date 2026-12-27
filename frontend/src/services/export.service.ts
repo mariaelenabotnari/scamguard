@@ -19,7 +19,6 @@ export class ExportService implements IExportService {
   async getQuota(): Promise<ExportQuotaDto> {
     if (isMockMode()) {
       return Promise.resolve({
-        accountTier: 'new_account',
         maxRowsPerExport: 250,
         dailyExportsLimit: 3,
         dailyExportsUsed: this.usedToday,

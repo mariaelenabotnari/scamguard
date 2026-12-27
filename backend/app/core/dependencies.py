@@ -1,13 +1,15 @@
 """Dependency injection wiring for services, security primitives, and repositories."""
 
+from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, Header
 
-from app.core.config import Settings, get_settings
+from app.core.config import Settings, get_settings, resolve_secret_key
 from app.core.security import LoginRateLimiter, PasswordHasher, TokenManager
 from app.db.database import DatabaseManager, get_database_manager
+from app.dtos.auth_dto import AuthUserDto
 from app.repositories.cluster_repository import SqliteClusterRepository
 from app.repositories.message_repository import SqliteMessageRepository
 from app.repositories.user_repository import SqliteParameterRepository, SqliteUserRepository
@@ -24,7 +26,6 @@ from app.services.collector_service import (
     TelegramCollectorService,
 )
 from app.services.dashboard_service import DashboardService, IDashboardService
-from app.services.email_service import EmailService
 from app.services.export_service import ExportService, IExportService
 from app.services.health_service import HealthService, IHealthService
 from app.services.narrative_classifier_service import (
@@ -46,8 +47,12 @@ SettingsDep = Annotated[Settings, Depends(get_settings)]
 DatabaseDep = Annotated[DatabaseManager, Depends(get_database_manager)]
 
 _default_hasher = PasswordHasher()
-_default_token_manager = TokenManager()
 _default_rate_limiter = LoginRateLimiter()
+
+
+@lru_cache
+def get_token_manager() -> TokenManager:
+    return TokenManager(secret_key=resolve_secret_key(get_settings()))
 
 
 def get_health_service(settings: SettingsDep, db_manager: DatabaseDep) -> IHealthService:
@@ -56,13 +61,13 @@ def get_health_service(settings: SettingsDep, db_manager: DatabaseDep) -> IHealt
 
 def get_auth_service(db_manager: DatabaseDep, settings: SettingsDep) -> IAuthService:
     user_repo = SqliteUserRepository(db_manager=db_manager, hasher=_default_hasher)
-    email_service = EmailService(settings=settings)
     return AuthService(
         user_repo=user_repo,
         hasher=_default_hasher,
-        token_manager=_default_token_manager,
+        token_manager=get_token_manager(),
         rate_limiter=_default_rate_limiter,
-        email_service=email_service,
+        access_ttl_seconds=settings.access_token_expire_minutes * 60,
+        refresh_ttl_seconds=settings.refresh_token_expire_days * 86_400,
     )
 
 
@@ -201,3 +206,10 @@ SearchServiceDep = Annotated[ISearchService, Depends(get_search_service)]
 ExportServiceDep = Annotated[IExportService, Depends(get_export_service)]
 DashboardServiceDep = Annotated[IDashboardService, Depends(get_dashboard_service)]
 BearerTokenDep = Annotated[str | None, Depends(extract_bearer_token)]
+
+
+def get_current_user(token: BearerTokenDep, auth_service: AuthServiceDep) -> AuthUserDto:
+    return auth_service.require_user(token)
+
+
+CurrentUserDep = Annotated[AuthUserDto, Depends(get_current_user)]
