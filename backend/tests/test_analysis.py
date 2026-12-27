@@ -7,7 +7,7 @@ from pathlib import Path
 from app.core.errors import AppError
 from app.db.database import DatabaseManager
 from app.repositories.analysis_repository import AnalysisRepository
-from app.services.analysis_service import AnalysisRunner
+from app.services.analysis_service import AnalysisRunner, AnalysisService
 from app.services.narrative_model import NarrativeModel, clean_for_model
 from app.services.telegram_client import UnconfiguredTelegramClientAdapter
 from tests.support import ApiHarness, FakeNarrativeModel, post
@@ -235,6 +235,10 @@ def test_a_failed_analysis_is_reported_and_the_next_one_works() -> None:
     assert api.client.get("/api/v1/analysis/status", headers=user).json()["failed"] is True
     # What was found by comparing the wording is still there.
     assert len(api.client.get("/api/v1/groups", headers=user).json()) == 2
+    # Only the first of the two passes was done, so the next start of the app runs it again.
+    service = AnalysisService(api.db, api.model, api.embedder, flag_threshold=0.5)
+    assert service.is_outdated()
+
     api.embedder.embed = original  # type: ignore[method-assign]
     api.runner.request()
     assert api.client.get("/api/v1/analysis/status", headers=user).json()["failed"] is False

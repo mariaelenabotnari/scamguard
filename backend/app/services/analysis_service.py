@@ -33,6 +33,7 @@ logger = get_logger("analysis")
 
 # Bump when matching, labelling or scoring changes: stored results are then computed again.
 ENGINE_VERSION = "3"
+UNFINISHED = "unfinished"
 ANALYSED_DAYS = 60
 SCORED_DAYS = 30
 # Different wordings of one message that are given to the narrative model.
@@ -93,14 +94,23 @@ class AnalysisService:
         ]
 
         on_stage("Comparing the wording of posts")
-        self._publish(posts, None, now, on_stage)
-        # Slower on the first run, so the results so far are already visible.
-        on_stage("Looking for the same story in other words")
-        if len(by_channel) > 1 and self._embedder.is_available():
-            self._publish(posts, self._embed, now, on_stage)
+        is_second_pass_needed = len(by_channel) > 1 and self._embedder.is_available()
+        # Marked as unfinished, so a restart between the two passes runs the analysis again.
+        self._publish(
+            posts, None, now, on_stage, UNFINISHED if is_second_pass_needed else self.engine
+        )
+        if is_second_pass_needed:
+            # Slower on the first run, so the results so far are already visible.
+            on_stage("Looking for the same story in other words")
+            self._publish(posts, self._embed, now, on_stage, self.engine)
 
     def _publish(
-        self, posts: list[Post], embedder: Embedder | None, now: int, on_stage: StageCallback
+        self,
+        posts: list[Post],
+        embedder: Embedder | None,
+        now: int,
+        on_stage: StageCallback,
+        engine: str,
     ) -> None:
         groups = build_groups(posts, find_matches(posts, embedder))
         on_stage("Checking shared messages for narratives")
@@ -122,7 +132,7 @@ class AnalysisService:
         )
         flagged = [g for g in labelled if g.label.is_flagged]
         self._repo.save(labelled, risks, {g.id: alert_severity(g.group) for g in flagged})
-        self._repo.record_run(self.engine, len(posts), len(labelled), len(flagged))
+        self._repo.record_run(engine, len(posts), len(labelled), len(flagged))
 
     def _label(self, groups: Sequence[PostGroup]) -> list[GroupLabel]:
         version = self._model.version

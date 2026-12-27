@@ -8,7 +8,7 @@ export interface PeriodPickerProps {
 /** Step 2: how far back to look. */
 export function PeriodPicker({ days, onChange }: PeriodPickerProps) {
   return (
-    <div role="radiogroup" aria-label="Time period" className="grid grid-cols-2 gap-2">
+    <div role="radiogroup" aria-label="Time period" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
       {PERIOD_OPTIONS.map((option) => {
         const isActive = option.days === days;
         return (
