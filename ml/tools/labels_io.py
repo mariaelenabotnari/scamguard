@@ -14,6 +14,9 @@ COLLECTION = ROOT / "data" / "collection"
 RAW = COLLECTION / "raw"
 LABELS = COLLECTION / "labels.jsonl"
 
+# Reserved for the test set, so the test covers channels the model has never seen.
+HELDOUT_CHANNELS = {"smuglianka", "briefmd", "megavata", "moldavskiyefir", "pandorapmr", "moldova_cenzura"}
+
 CATEGORIES = {
     10: "Benign / not disinformation", 1: "War in Ukraine / Russia justification", 2: "Anti-EU / Europe falling apart",
     3: "Anti-NATO / anti-West", 4: "Moldova government & elections delegitimisation", 5: "Russophobia, language, identity",
@@ -55,16 +58,18 @@ def append_jsonl(path: Path, row: dict) -> None:
 
 def load_posts() -> dict[str, dict]:
     """All collected posts keyed by uid, one near-duplicate text kept (bilingual reposts, copy-paste across channels)."""
+    labelled = {e["uid"] for e in read_jsonl(LABELS)}
+    rows = [p for f in sorted(RAW.glob("*.jsonl")) for p in read_jsonl(f)]
+    rows.sort(key=lambda p: p["uid"] not in labelled)  # stable: a labelled copy wins over a repost, so new channels never drop labels
     posts: dict[str, dict] = {}
     seen_text: set[str] = set()
-    for f in sorted(RAW.glob("*.jsonl")):
-        for p in read_jsonl(f):
-            k = norm_text_key(p["text"])
-            if len(k) < 25 or k in seen_text:
-                continue
-            seen_text.add(k)
-            p["_hint"] = hint_score(p["text"])  # computed once; pick_next runs often
-            posts[p["uid"]] = p
+    for p in rows:
+        k = norm_text_key(p["text"])
+        if len(k) < 25 or k in seen_text:
+            continue
+        seen_text.add(k)
+        p["_hint"] = hint_score(p["text"])  # computed once; pick_next runs often
+        posts[p["uid"]] = p
     return posts
 
 

@@ -81,7 +81,7 @@ def main() -> None:
     blocked = set()
     for name in ("telegram_llm_labeled_150", "telegram_extra_train", "telegram_extra_calib", "gold"):
         blocked |= {L.norm_text_key(r["text"]) for r in L.read_jsonl(OUT / f"{name}.jsonl")}
-    train, calib = [], []
+    train, calib, heldout = [], [], []
     for uid, f in final.items():
         p = posts[uid]
         if L.norm_text_key(p["text"]) in blocked:
@@ -95,10 +95,13 @@ def main() -> None:
                "annotators": sorted({e["annotator"] for e in f["evs"]}),
                "label_method": "human" if any(e["annotator"] not in ("claude", "llm") for e in f["evs"]) else "llm_annotated",
                "label_verified": len(f["evs"]) >= 2, "label_quality": "multi_annotator" if len(f["evs"]) >= 2 else "single_annotator"}
+        if p["channel"] in L.HELDOUT_CHANNELS:
+            heldout.append(rec)
+            continue
         (calib if queue == "random" and L.stable_bucket(uid) < 3 else train).append(rec)
 
     OUT.mkdir(parents=True, exist_ok=True)
-    for name, rows in (("telegram_collected_train", train), ("telegram_collected_calib", calib)):
+    for name, rows in (("telegram_collected_train", train), ("telegram_collected_calib", calib), ("telegram_heldout_test", heldout)):
         with (OUT / f"{name}.jsonl").open("w", encoding="utf-8") as fh:
             for r in rows:
                 fh.write(json.dumps(r, ensure_ascii=False) + "\n")
@@ -110,7 +113,8 @@ def main() -> None:
     rand = [r for r in train + calib if r["queue"] == "random"]
     report = {
         "posts_collected": len(posts), "posts_labelled": len(final), "disputed": len(disputes),
-        "train": len(train), "calib": len(calib),
+        "train": len(train), "calib": len(calib), "heldout_test": len(heldout),
+        "heldout_narrative": sum(r["primary_label"] != 10 for r in heldout),
         "class_counts": dict(sorted(Counter(r["primary_label"] for r in train + calib).items())),
         "by_channel": dict(Counter(r["channel"] for r in train + calib).most_common()),
         "by_channel_group": dict(Counter(r["channel_group"] for r in train + calib)),
