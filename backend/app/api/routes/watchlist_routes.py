@@ -1,19 +1,10 @@
-"""HTTP routes for Telegram channel watchlist CRUD and pagination."""
+"""Routes for the channels an account follows."""
 
-from typing import Annotated
+from fastapi import APIRouter
 
-from fastapi import APIRouter, Query
-
-from app.core.dependencies import (
-    CollectorServiceDep,
-    CurrentUserDep,
-    WatchlistServiceDep,
-)
-from app.dtos.watchlist_dto import (
-    AddWatchlistChannelInputDto,
-    PaginatedWatchlistResponseDto,
-    WatchlistChannelDto,
-)
+from app.core.dependencies import CollectorServiceDep, CurrentUserDep, WatchlistServiceDep
+from app.dtos.group_dto import ChannelDetailDto
+from app.dtos.watchlist_dto import AddWatchlistChannelInputDto, FollowedChannelDto
 
 router = APIRouter(prefix="/api/v1/watchlist", tags=["watchlist"])
 
@@ -21,46 +12,39 @@ router = APIRouter(prefix="/api/v1/watchlist", tags=["watchlist"])
 BACKFILL_DAYS_ON_ADD = 30
 
 
-@router.get("", response_model=PaginatedWatchlistResponseDto)
-def list_watchlist_channels(
-    user: CurrentUserDep,
-    watchlist_service: WatchlistServiceDep,
-    page: Annotated[int, Query(ge=1)] = 1,
-    page_size: Annotated[int, Query(ge=1, le=500, alias="pageSize")] = 50,
-) -> PaginatedWatchlistResponseDto:
-    return watchlist_service.list_channels(page=page, page_size=page_size)
+@router.get("", response_model=list[FollowedChannelDto])
+def list_channels(user: CurrentUserDep, watchlist: WatchlistServiceDep) -> list[FollowedChannelDto]:
+    return watchlist.list_channels(user.id)
 
 
-@router.post("", response_model=WatchlistChannelDto, status_code=201)
-def add_watchlist_channel(
+@router.post("", response_model=FollowedChannelDto, status_code=201)
+def add_channel(
     payload: AddWatchlistChannelInputDto,
     user: CurrentUserDep,
-    watchlist_service: WatchlistServiceDep,
-    collector_service: CollectorServiceDep = None,  # type: ignore[assignment]
-) -> WatchlistChannelDto:
-    """Adds a public channel. With Telegram connected the channel is looked up (real title,
-    subscribers, language) and its last 30 days of posts are downloaded."""
-    if collector_service is None:
-        return watchlist_service.add_channel(payload, added_by=user.email)
-    return collector_service.resolve_and_add_channel(
-        payload.handle_or_url, added_by=user.email, backfill_days=BACKFILL_DAYS_ON_ADD
-    )
+    watchlist: WatchlistServiceDep,
+    collector: CollectorServiceDep,
+) -> FollowedChannelDto:
+    """Looks the channel up on Telegram, puts it on the account's list and downloads its last
+    30 days of posts. The comparison with other channels then runs in the background."""
+    channel = collector.add_channel(user.id, payload.handle_or_url, BACKFILL_DAYS_ON_ADD)
+    return watchlist.get_channel(user.id, channel.id)
 
 
-@router.post("/{channel_id}/toggle", response_model=WatchlistChannelDto)
-def toggle_watchlist_channel(
-    channel_id: str,
-    user: CurrentUserDep,
-    watchlist_service: WatchlistServiceDep,
-) -> WatchlistChannelDto:
-    return watchlist_service.toggle_status(channel_id)
+@router.get("/{channel_id}", response_model=ChannelDetailDto)
+def get_channel(
+    channel_id: str, user: CurrentUserDep, watchlist: WatchlistServiceDep
+) -> ChannelDetailDto:
+    return watchlist.get_detail(user.id, channel_id)
 
 
-@router.post("/{channel_id}/remove")
-def remove_watchlist_channel(
-    channel_id: str,
-    user: CurrentUserDep,
-    watchlist_service: WatchlistServiceDep,
-) -> dict[str, str]:
-    watchlist_service.remove_channel(channel_id)
-    return {"status": "removed", "channelId": channel_id}
+@router.post("/{channel_id}/toggle", response_model=FollowedChannelDto)
+def toggle_channel(
+    channel_id: str, user: CurrentUserDep, watchlist: WatchlistServiceDep
+) -> FollowedChannelDto:
+    """Pauses or resumes downloading new posts for this account."""
+    return watchlist.toggle_status(user.id, channel_id)
+
+
+@router.delete("/{channel_id}", status_code=204)
+def remove_channel(channel_id: str, user: CurrentUserDep, watchlist: WatchlistServiceDep) -> None:
+    watchlist.remove_channel(user.id, channel_id)

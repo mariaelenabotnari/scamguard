@@ -5,7 +5,7 @@ import logging
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
-from app.dtos.cluster_dto import (
+from app.legacy.cluster_dto import (
     ClusterChannelAvatarDto,
     ClusterChannelParticipantDto,
     ClusterDetailDto,

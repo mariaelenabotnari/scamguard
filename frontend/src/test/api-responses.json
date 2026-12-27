@@ -1,0 +1,660 @@
+{
+  "/watchlist": [
+    {
+      "id": "ch-second-news",
+      "handle": "@second_news",
+      "title": "Second News",
+      "language": "RO",
+      "subscribersCount": 15420,
+      "telegramChannelId": 1091539694,
+      "lastCollectedAt": "2026-12-27T19:31:48.215010+00:00",
+      "lastError": null,
+      "status": "active",
+      "addedAt": "2026-12-27",
+      "risk": {
+        "score": 40,
+        "band": "medium",
+        "summary": "1 of 2 messages shared with other channels matches a possible disinformation narrative. Typical time between the posts: about 5 minutes.",
+        "points": {
+          "narratives": 10,
+          "partners": 0,
+          "speed": 15,
+          "sharedPosts": 15
+        },
+        "postsCount": 2,
+        "sharedGroupsCount": 2,
+        "flaggedGroupsCount": 1,
+        "mainNarrative": "eu_nato_west"
+      },
+      "scoreHistory": [
+        40
+      ]
+    },
+    {
+      "id": "ch-first-news",
+      "handle": "@first_news",
+      "title": "First News",
+      "language": "RO",
+      "subscribersCount": 15420,
+      "telegramChannelId": 1099168944,
+      "lastCollectedAt": "2026-12-27T19:31:48.068882+00:00",
+      "lastError": null,
+      "status": "active",
+      "addedAt": "2026-12-27",
+      "risk": {
+        "score": 40,
+        "band": "medium",
+        "summary": "1 of 2 messages shared with other channels matches a possible disinformation narrative. Typical time between the posts: about 5 minutes.",
+        "points": {
+          "narratives": 10,
+          "partners": 0,
+          "speed": 15,
+          "sharedPosts": 15
+        },
+        "postsCount": 2,
+        "sharedGroupsCount": 2,
+        "flaggedGroupsCount": 1,
+        "mainNarrative": "eu_nato_west"
+      },
+      "scoreHistory": [
+        40
+      ]
+    }
+  ],
+  "/watchlist/ch-first-news": {
+    "id": "ch-first-news",
+    "handle": "@first_news",
+    "title": "First News",
+    "language": "RO",
+    "subscribersCount": 15420,
+    "telegramChannelId": 1099168944,
+    "lastCollectedAt": "2026-12-27T19:31:48.068882+00:00",
+    "lastError": null,
+    "status": "active",
+    "addedAt": "2026-12-27",
+    "risk": {
+      "score": 40,
+      "band": "medium",
+      "summary": "1 of 2 messages shared with other channels matches a possible disinformation narrative. Typical time between the posts: about 5 minutes.",
+      "points": {
+        "narratives": 10,
+        "partners": 0,
+        "speed": 15,
+        "sharedPosts": 15
+      },
+      "postsCount": 2,
+      "sharedGroupsCount": 2,
+      "flaggedGroupsCount": 1,
+      "mainNarrative": "eu_nato_west"
+    },
+    "scoreHistory": [
+      40
+    ],
+    "history": [
+      {
+        "day": "2026-12-27",
+        "score": 40
+      }
+    ],
+    "partners": [
+      {
+        "channelId": "ch-second-news",
+        "handle": "@second_news",
+        "title": "Second News",
+        "followed": true,
+        "sharedGroupsCount": 2,
+        "flaggedGroupsCount": 1,
+        "medianGapSeconds": 1950
+      },
+      {
+        "channelId": "ch-third-news",
+        "handle": "@third_news",
+        "title": "Third News",
+        "followed": false,
+        "sharedGroupsCount": 1,
+        "flaggedGroupsCount": 1,
+        "medianGapSeconds": 3600
+      }
+    ],
+    "groups": [
+      {
+        "id": "grp-ch-first-news-2",
+        "text": "Primăria capitalei anunță că două străzi din centru vor fi închise sâmbătă pentru reparații",
+        "label": {
+          "status": "no_narrative",
+          "narrative": null,
+          "score": 0.02
+        },
+        "matchKind": "exact",
+        "averageSimilarity": 1.0,
+        "channelsCount": 2,
+        "postsCount": 2,
+        "spanSeconds": 3600,
+        "firstPostedAt": "2026-12-27 20:01:48",
+        "lastPostedAt": "2026-12-27 21:01:48",
+        "channels": [
+          {
+            "channelId": "ch-first-news",
+            "handle": "@first_news",
+            "title": "First News",
+            "followed": true,
+            "postedAt": "2026-12-27 20:01:48",
+            "delaySeconds": 0,
+            "similarity": 1.0,
+            "matchKind": null,
+            "url": "https://t.me/first_news/2"
+          },
+          {
+            "channelId": "ch-second-news",
+            "handle": "@second_news",
+            "title": "Second News",
+            "followed": true,
+            "postedAt": "2026-12-27 21:01:48",
+            "delaySeconds": 3600,
+            "similarity": 1.0,
+            "matchKind": "exact",
+            "url": "https://t.me/second_news/8"
+          }
+        ]
+      },
+      {
+        "id": "grp-ch-first-news-1",
+        "text": "Moldova va fi obligată să intre în NATO chiar luna viitoare, spun surse din guvern",
+        "label": {
+          "status": "possible_narrative",
+          "narrative": "EU, NATO and the West",
+          "score": 0.95
+        },
+        "matchKind": "near",
+        "averageSimilarity": 0.9933,
+        "channelsCount": 3,
+        "postsCount": 3,
+        "spanSeconds": 3600,
+        "firstPostedAt": "2026-12-27 19:51:48",
+        "lastPostedAt": "2026-12-27 20:51:48",
+        "channels": [
+          {
+            "channelId": "ch-first-news",
+            "handle": "@first_news",
+            "title": "First News",
+            "followed": true,
+            "postedAt": "2026-12-27 19:51:48",
+            "delaySeconds": 0,
+            "similarity": 1.0,
+            "matchKind": null,
+            "url": "https://t.me/first_news/1"
+          },
+          {
+            "channelId": "ch-second-news",
+            "handle": "@second_news",
+            "title": "Second News",
+            "followed": true,
+            "postedAt": "2026-12-27 19:56:48",
+            "delaySeconds": 300,
+            "similarity": 0.99,
+            "matchKind": "near",
+            "url": "https://t.me/second_news/7"
+          },
+          {
+            "channelId": "ch-third-news",
+            "handle": "@third_news",
+            "title": "Third News",
+            "followed": false,
+            "postedAt": "2026-12-27 20:51:48",
+            "delaySeconds": 3600,
+            "similarity": 1.0,
+            "matchKind": "exact",
+            "url": "https://t.me/third_news/4"
+          }
+        ]
+      }
+    ]
+  },
+  "/groups": [
+    {
+      "id": "grp-ch-first-news-2",
+      "text": "Primăria capitalei anunță că două străzi din centru vor fi închise sâmbătă pentru reparații",
+      "label": {
+        "status": "no_narrative",
+        "narrative": null,
+        "score": 0.02
+      },
+      "matchKind": "exact",
+      "averageSimilarity": 1.0,
+      "channelsCount": 2,
+      "postsCount": 2,
+      "spanSeconds": 3600,
+      "firstPostedAt": "2026-12-27 20:01:48",
+      "lastPostedAt": "2026-12-27 21:01:48",
+      "channels": [
+        {
+          "channelId": "ch-first-news",
+          "handle": "@first_news",
+          "title": "First News",
+          "followed": true,
+          "postedAt": "2026-12-27 20:01:48",
+          "delaySeconds": 0,
+          "similarity": 1.0,
+          "matchKind": null,
+          "url": "https://t.me/first_news/2"
+        },
+        {
+          "channelId": "ch-second-news",
+          "handle": "@second_news",
+          "title": "Second News",
+          "followed": true,
+          "postedAt": "2026-12-27 21:01:48",
+          "delaySeconds": 3600,
+          "similarity": 1.0,
+          "matchKind": "exact",
+          "url": "https://t.me/second_news/8"
+        }
+      ]
+    },
+    {
+      "id": "grp-ch-first-news-1",
+      "text": "Moldova va fi obligată să intre în NATO chiar luna viitoare, spun surse din guvern",
+      "label": {
+        "status": "possible_narrative",
+        "narrative": "EU, NATO and the West",
+        "score": 0.95
+      },
+      "matchKind": "near",
+      "averageSimilarity": 0.9933,
+      "channelsCount": 3,
+      "postsCount": 3,
+      "spanSeconds": 3600,
+      "firstPostedAt": "2026-12-27 19:51:48",
+      "lastPostedAt": "2026-12-27 20:51:48",
+      "channels": [
+        {
+          "channelId": "ch-first-news",
+          "handle": "@first_news",
+          "title": "First News",
+          "followed": true,
+          "postedAt": "2026-12-27 19:51:48",
+          "delaySeconds": 0,
+          "similarity": 1.0,
+          "matchKind": null,
+          "url": "https://t.me/first_news/1"
+        },
+        {
+          "channelId": "ch-second-news",
+          "handle": "@second_news",
+          "title": "Second News",
+          "followed": true,
+          "postedAt": "2026-12-27 19:56:48",
+          "delaySeconds": 300,
+          "similarity": 0.99,
+          "matchKind": "near",
+          "url": "https://t.me/second_news/7"
+        },
+        {
+          "channelId": "ch-third-news",
+          "handle": "@third_news",
+          "title": "Third News",
+          "followed": false,
+          "postedAt": "2026-12-27 20:51:48",
+          "delaySeconds": 3600,
+          "similarity": 1.0,
+          "matchKind": "exact",
+          "url": "https://t.me/third_news/4"
+        }
+      ]
+    }
+  ],
+  "/groups/:id": {
+    "id": "grp-ch-first-news-1",
+    "text": "Moldova va fi obligată să intre în NATO chiar luna viitoare, spun surse din guvern",
+    "label": {
+      "status": "possible_narrative",
+      "narrative": "EU, NATO and the West",
+      "score": 0.95
+    },
+    "matchKind": "near",
+    "averageSimilarity": 0.9933,
+    "channelsCount": 3,
+    "postsCount": 3,
+    "spanSeconds": 3600,
+    "firstPostedAt": "2026-12-27 19:51:48",
+    "lastPostedAt": "2026-12-27 20:51:48",
+    "channels": [
+      {
+        "channelId": "ch-first-news",
+        "handle": "@first_news",
+        "title": "First News",
+        "followed": true,
+        "postedAt": "2026-12-27 19:51:48",
+        "delaySeconds": 0,
+        "similarity": 1.0,
+        "matchKind": null,
+        "url": "https://t.me/first_news/1"
+      },
+      {
+        "channelId": "ch-second-news",
+        "handle": "@second_news",
+        "title": "Second News",
+        "followed": true,
+        "postedAt": "2026-12-27 19:56:48",
+        "delaySeconds": 300,
+        "similarity": 0.99,
+        "matchKind": "near",
+        "url": "https://t.me/second_news/7"
+      },
+      {
+        "channelId": "ch-third-news",
+        "handle": "@third_news",
+        "title": "Third News",
+        "followed": false,
+        "postedAt": "2026-12-27 20:51:48",
+        "delaySeconds": 3600,
+        "similarity": 1.0,
+        "matchKind": "exact",
+        "url": "https://t.me/third_news/4"
+      }
+    ],
+    "posts": [
+      {
+        "channelId": "ch-first-news",
+        "handle": "@first_news",
+        "title": "First News",
+        "followed": true,
+        "postedAt": "2026-12-27 19:51:48",
+        "delaySeconds": 0,
+        "similarity": 1.0,
+        "matchKind": null,
+        "url": "https://t.me/first_news/1",
+        "id": "msg-ch-first-news-1",
+        "isDeletedAtSource": false,
+        "text": "Moldova va fi obligată să intre în NATO chiar luna viitoare, spun surse din guvern",
+        "diff": []
+      },
+      {
+        "channelId": "ch-second-news",
+        "handle": "@second_news",
+        "title": "Second News",
+        "followed": true,
+        "postedAt": "2026-12-27 19:56:48",
+        "delaySeconds": 300,
+        "similarity": 0.99,
+        "matchKind": "near",
+        "url": "https://t.me/second_news/7",
+        "id": "msg-ch-second-news-7",
+        "isDeletedAtSource": false,
+        "text": "URGENT! Moldova va fi obligată să intre în NATO chiar luna viitoare, spun surse din guvern. Distribuie!",
+        "diff": [
+          {
+            "text": "URGENT! ",
+            "isChanged": true
+          },
+          {
+            "text": "Moldova va fi obligată să intre în NATO chiar luna viitoare, spun surse din ",
+            "isChanged": false
+          },
+          {
+            "text": "guvern. Distribuie!",
+            "isChanged": true
+          }
+        ]
+      },
+      {
+        "channelId": "ch-third-news",
+        "handle": "@third_news",
+        "title": "Third News",
+        "followed": false,
+        "postedAt": "2026-12-27 20:51:48",
+        "delaySeconds": 3600,
+        "similarity": 1.0,
+        "matchKind": "exact",
+        "url": "https://t.me/third_news/4",
+        "id": "msg-ch-third-news-4",
+        "isDeletedAtSource": false,
+        "text": "Moldova va fi obligată să intre în NATO chiar luna viitoare, spun surse din guvern",
+        "diff": [
+          {
+            "text": "Moldova va fi obligată să intre în NATO chiar luna viitoare, spun surse din guvern",
+            "isChanged": false
+          }
+        ]
+      }
+    ]
+  },
+  "/narratives": {
+    "war_russia_mobilisation": "War, Russia and mobilisation",
+    "eu_nato_west": "EU, NATO and the West",
+    "gov_election_delegitimisation": "Government and elections",
+    "other_narrative": "Other narrative"
+  },
+  "/alerts": [
+    {
+      "id": "alert-grp-ch-first-news-1",
+      "severity": "medium",
+      "createdAt": "2026-12-27T19:31:48.092750+00:00",
+      "group": {
+        "id": "grp-ch-first-news-1",
+        "text": "Moldova va fi obligată să intre în NATO chiar luna viitoare, spun surse din guvern",
+        "label": {
+          "status": "possible_narrative",
+          "narrative": "EU, NATO and the West",
+          "score": 0.95
+        },
+        "matchKind": "near",
+        "averageSimilarity": 0.9933,
+        "channelsCount": 3,
+        "postsCount": 3,
+        "spanSeconds": 3600,
+        "firstPostedAt": "2026-12-27 19:51:48",
+        "lastPostedAt": "2026-12-27 20:51:48",
+        "channels": [
+          {
+            "channelId": "ch-first-news",
+            "handle": "@first_news",
+            "title": "First News",
+            "followed": true,
+            "postedAt": "2026-12-27 19:51:48",
+            "delaySeconds": 0,
+            "similarity": 1.0,
+            "matchKind": null,
+            "url": "https://t.me/first_news/1"
+          },
+          {
+            "channelId": "ch-second-news",
+            "handle": "@second_news",
+            "title": "Second News",
+            "followed": true,
+            "postedAt": "2026-12-27 19:56:48",
+            "delaySeconds": 300,
+            "similarity": 0.99,
+            "matchKind": "near",
+            "url": "https://t.me/second_news/7"
+          },
+          {
+            "channelId": "ch-third-news",
+            "handle": "@third_news",
+            "title": "Third News",
+            "followed": false,
+            "postedAt": "2026-12-27 20:51:48",
+            "delaySeconds": 3600,
+            "similarity": 1.0,
+            "matchKind": "exact",
+            "url": "https://t.me/third_news/4"
+          }
+        ]
+      }
+    }
+  ],
+  "/search": {
+    "query": "news",
+    "channels": [
+      {
+        "id": "ch-second-news",
+        "handle": "@second_news",
+        "title": "Second News",
+        "language": "RO",
+        "subscribersCount": 15420,
+        "telegramChannelId": 1091539694,
+        "lastCollectedAt": "2026-12-27T19:31:48.215010+00:00",
+        "lastError": null,
+        "status": "active",
+        "addedAt": "2026-12-27",
+        "risk": {
+          "score": 40,
+          "band": "medium",
+          "summary": "1 of 2 messages shared with other channels matches a possible disinformation narrative. Typical time between the posts: about 5 minutes.",
+          "points": {
+            "narratives": 10,
+            "partners": 0,
+            "speed": 15,
+            "sharedPosts": 15
+          },
+          "postsCount": 2,
+          "sharedGroupsCount": 2,
+          "flaggedGroupsCount": 1,
+          "mainNarrative": "eu_nato_west"
+        },
+        "scoreHistory": [
+          40
+        ]
+      },
+      {
+        "id": "ch-first-news",
+        "handle": "@first_news",
+        "title": "First News",
+        "language": "RO",
+        "subscribersCount": 15420,
+        "telegramChannelId": 1099168944,
+        "lastCollectedAt": "2026-12-27T19:31:48.068882+00:00",
+        "lastError": null,
+        "status": "active",
+        "addedAt": "2026-12-27",
+        "risk": {
+          "score": 40,
+          "band": "medium",
+          "summary": "1 of 2 messages shared with other channels matches a possible disinformation narrative. Typical time between the posts: about 5 minutes.",
+          "points": {
+            "narratives": 10,
+            "partners": 0,
+            "speed": 15,
+            "sharedPosts": 15
+          },
+          "postsCount": 2,
+          "sharedGroupsCount": 2,
+          "flaggedGroupsCount": 1,
+          "mainNarrative": "eu_nato_west"
+        },
+        "scoreHistory": [
+          40
+        ]
+      }
+    ],
+    "messages": [],
+    "groups": [
+      {
+        "id": "grp-ch-first-news-2",
+        "text": "Primăria capitalei anunță că două străzi din centru vor fi închise sâmbătă pentru reparații",
+        "label": {
+          "status": "no_narrative",
+          "narrative": null,
+          "score": 0.02
+        },
+        "matchKind": "exact",
+        "averageSimilarity": 1.0,
+        "channelsCount": 2,
+        "postsCount": 2,
+        "spanSeconds": 3600,
+        "firstPostedAt": "2026-12-27 20:01:48",
+        "lastPostedAt": "2026-12-27 21:01:48",
+        "channels": [
+          {
+            "channelId": "ch-first-news",
+            "handle": "@first_news",
+            "title": "First News",
+            "followed": true,
+            "postedAt": "2026-12-27 20:01:48",
+            "delaySeconds": 0,
+            "similarity": 1.0,
+            "matchKind": null,
+            "url": "https://t.me/first_news/2"
+          },
+          {
+            "channelId": "ch-second-news",
+            "handle": "@second_news",
+            "title": "Second News",
+            "followed": true,
+            "postedAt": "2026-12-27 21:01:48",
+            "delaySeconds": 3600,
+            "similarity": 1.0,
+            "matchKind": "exact",
+            "url": "https://t.me/second_news/8"
+          }
+        ]
+      },
+      {
+        "id": "grp-ch-first-news-1",
+        "text": "Moldova va fi obligată să intre în NATO chiar luna viitoare, spun surse din guvern",
+        "label": {
+          "status": "possible_narrative",
+          "narrative": "EU, NATO and the West",
+          "score": 0.95
+        },
+        "matchKind": "near",
+        "averageSimilarity": 0.9933,
+        "channelsCount": 3,
+        "postsCount": 3,
+        "spanSeconds": 3600,
+        "firstPostedAt": "2026-12-27 19:51:48",
+        "lastPostedAt": "2026-12-27 20:51:48",
+        "channels": [
+          {
+            "channelId": "ch-first-news",
+            "handle": "@first_news",
+            "title": "First News",
+            "followed": true,
+            "postedAt": "2026-12-27 19:51:48",
+            "delaySeconds": 0,
+            "similarity": 1.0,
+            "matchKind": null,
+            "url": "https://t.me/first_news/1"
+          },
+          {
+            "channelId": "ch-second-news",
+            "handle": "@second_news",
+            "title": "Second News",
+            "followed": true,
+            "postedAt": "2026-12-27 19:56:48",
+            "delaySeconds": 300,
+            "similarity": 0.99,
+            "matchKind": "near",
+            "url": "https://t.me/second_news/7"
+          },
+          {
+            "channelId": "ch-third-news",
+            "handle": "@third_news",
+            "title": "Third News",
+            "followed": false,
+            "postedAt": "2026-12-27 20:51:48",
+            "delaySeconds": 3600,
+            "similarity": 1.0,
+            "matchKind": "exact",
+            "url": "https://t.me/third_news/4"
+          }
+        ]
+      }
+    ]
+  },
+  "/analysis/status": {
+    "state": "idle",
+    "stage": null,
+    "lastFinishedAt": "2026-12-27 21:31:48",
+    "failed": false,
+    "narrativeModelInstalled": true
+  },
+  "/meta/shell-summary": {
+    "unreadAlertsCount": 1
+  },
+  "/export/quota": {
+    "maxRowsPerExport": 5000,
+    "dailyExportsLimit": 50,
+    "dailyExportsUsed": 0
+  }
+}

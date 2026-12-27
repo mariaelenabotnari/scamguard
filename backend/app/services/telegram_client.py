@@ -302,6 +302,7 @@ class TelethonClientAdapter:
 
     async def _resolve_channel_async(self, handle_or_url: str) -> ResolvedChannelDto:
         import telethon.errors as tele_errors
+        from telethon.tl.functions.channels import GetFullChannelRequest
         from telethon.tl.types import Channel, Chat, User
 
         username = _clean_channel_handle(handle_or_url)
@@ -362,6 +363,11 @@ class TelethonClientAdapter:
             )
 
         participants = getattr(entity, "participants_count", None) or 0
+        try:  # Telegram only sends the subscriber count with the full channel info.
+            full = await client(GetFullChannelRequest(entity))
+            participants = full.full_chat.participants_count or participants
+        except Exception as exc:
+            logger.warning(f"No subscriber count for @{username}: {type(exc).__name__}")
         title = entity.title or username
         lang_guess = _guess_language_from_text(title)
 

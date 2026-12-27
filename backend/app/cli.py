@@ -6,9 +6,13 @@ import sys
 from pathlib import Path
 
 from app.core.config import get_settings
-from app.core.dependencies import get_analysis_pipeline_service
+from app.core.dependencies import build_analysis_service
+from app.core.errors import AppError
+from app.core.security import PasswordHasher
 from app.db.database import get_database_manager
+from app.dtos.watchlist_dto import normalize_telegram_handle
 from app.repositories.message_repository import SqliteMessageRepository
+from app.repositories.user_repository import SqliteUserRepository
 from app.repositories.watchlist_repository import SqliteWatchlistRepository
 from app.services.collector_service import TelegramCollectorService
 from app.services.telegram_client import (
@@ -154,61 +158,45 @@ def _get_collector() -> TelegramCollectorService:
     else:
         client = UnconfiguredTelegramClientAdapter()
 
-    analysis_service = get_analysis_pipeline_service(db_manager=db_manager)
-
     return TelegramCollectorService(
         watchlist_repo=watchlist_repo,
         message_repo=message_repo,
         normaliser=normaliser,
         telegram_client=client,
-        analysis_pipeline=analysis_service,
+        on_new_posts=run_analyse,
     )
 
 
 def run_analyse() -> None:
+    build_analysis_service(get_database_manager()).run(lambda stage: print(f"[*] {stage}..."))
+    print("[OK] Analysis finished.")
+
+
+def run_collect(channel_handle: str, account: str, days: int = 7) -> None:
     db_manager = get_database_manager()
-    analysis_service = get_analysis_pipeline_service(db_manager=db_manager)
-    print(
-        "[*] Running analysis pipeline (normalise -> similarity -> clustering -> narrative -> scoring -> alerts)..."
-    )
-    res = analysis_service.run_analysis_pipeline()
-    print(
-        f"[OK] Pipeline {res.pipeline_run_id} completed: "
-        f"{res.clusters_detected} clusters detected, {res.channels_scored} channels scored, "
-        f"{res.alerts_generated} alerts generated (parameters: {res.parameter_version})."
-    )
-
-
-def run_collect(channel_handle: str, days: int = 7) -> None:
+    users = SqliteUserRepository(db_manager, PasswordHasher())
+    user = users.get_by_email(account) if "@" in account else users.get_by_username(account)
+    if user is None:
+        print(f"[ERROR] There is no account '{account}'. Create it in the app first.")
+        sys.exit(1)
     collector = _get_collector()
-    clean_handle = channel_handle.strip()
-    if not clean_handle.startswith("@") and "t.me" not in clean_handle:
-        clean_handle = f"@{clean_handle}"
-
-    db_manager = get_database_manager()
-    watchlist_repo = SqliteWatchlistRepository(db_manager=db_manager)
-    channel = watchlist_repo.get_by_handle(clean_handle)
-
-    if channel is None:
-        print(f"[*] Channel {clean_handle} not on watch list. Resolving and adding...")
-        try:
-            channel = collector.resolve_and_add_channel(
-                clean_handle, added_by="admin-cli", backfill_days=days
-            )
-            print(
-                f"[OK] Added channel '{channel.title}' ({channel.handle}) with {channel.subscribers_count} subscribers."
-            )
-        except Exception as exc:
-            print(f"[ERROR] Failed to add channel {clean_handle}: {exc}")
-            sys.exit(1)
-    else:
-        print(f"[*] Backfilling channel '{channel.title}' ({channel.handle}) for last {days} days...")
-        run = collector.backfill_channel(channel.id, days=days)
-        print(
-            f"[OK] Collection status: {run.status} | Messages saved: {run.messages_saved} | Flood waits: {run.flood_waits_count}"
-        )
-        if run.error_message:
-            print(f"[WARN] Errors: {run.error_message}")
+    watchlist_repo = SqliteWatchlistRepository(db_manager)
+    handle = normalize_telegram_handle(channel_handle) or channel_handle
+    known = watchlist_repo.find(handle)
+    try:
+        if known and known.id in watchlist_repo.list_followed(user.id):
+            run = collector.backfill_channel(known.id, days=days)
+            print(f"[OK] {known.handle}: {run.messages_saved} new posts.")
+            error = run.error_message
+        else:
+            channel = collector.add_channel(user.id, handle, days)
+            print(f"[OK] Added {channel.handle} to {user.username}'s channels.")
+            error = channel.last_error
+        if error:
+            print(f"[WARN] {error}")
+    except AppError as exc:
+        print(f"[ERROR] {exc.message}")
+        sys.exit(1)
 
 
 def run_collect_all() -> None:
@@ -231,7 +219,7 @@ def run_check_deleted(channel_handle: str | None = None) -> None:
             clean_handle = f"@{clean_handle}"
         db_manager = get_database_manager()
         watchlist_repo = SqliteWatchlistRepository(db_manager=db_manager)
-        channel = watchlist_repo.get_by_handle(clean_handle)
+        channel = watchlist_repo.find(clean_handle)
         if not channel:
             print(f"[ERROR] Channel {clean_handle} not found in database.")
             sys.exit(1)
@@ -269,6 +257,9 @@ def main() -> None:
         "collect", help="Collect messages from a single Telegram channel"
     )
     collect_parser.add_argument("--channel", type=str, required=True, help="Channel handle or URL (@name)")
+    collect_parser.add_argument(
+        "--account", type=str, required=True, help="Username or email whose list the channel goes on"
+    )
     collect_parser.add_argument("--days", type=int, default=7, help="Number of past days to backfill (default: 7)")
 
     # collect-all command
@@ -285,7 +276,7 @@ def main() -> None:
     # analyse command
     subparsers.add_parser(
         "analyse",
-        help="Run analysis pipeline (similarity, clustering, narratives, scoring, alerts) on collected messages",
+        help="Group, label and score the posts collected so far",
     )
 
     args = parser.parse_args()
@@ -307,7 +298,7 @@ def main() -> None:
             print(f"[WARN] {msg}")
             sys.exit(1)
     elif args.command == "collect":
-        run_collect(channel_handle=args.channel, days=args.days)
+        run_collect(channel_handle=args.channel, account=args.account, days=args.days)
     elif args.command == "collect-all":
         run_collect_all()
     elif args.command == "check-deleted":

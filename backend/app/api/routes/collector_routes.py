@@ -1,4 +1,4 @@
-"""HTTP route for fetching new posts from Telegram."""
+"""Route for downloading new posts from Telegram."""
 
 from fastapi import APIRouter
 
@@ -9,7 +9,6 @@ router = APIRouter(prefix="/api/v1/collector", tags=["collector"])
 
 
 @router.post("/run", response_model=CollectionRunDto)
-def trigger_collection_run(
-    user: CurrentUserDep, collector_service: CollectorServiceDep
-) -> CollectionRunDto:
-    return collector_service.poll_active_channels()
+def collect_new_posts(user: CurrentUserDep, collector: CollectorServiceDep) -> CollectionRunDto:
+    """For the account's own active channels. New posts are then analysed in the background."""
+    return collector.poll_active_channels(user.id)

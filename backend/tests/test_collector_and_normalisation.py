@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from app.db.database import DatabaseManager
@@ -199,10 +201,11 @@ def test_cedilla_and_comma_romanian_diacritics_produce_identical_hash() -> None:
 
 def test_collector_runs_on_5_public_channels_handles_floodwait_and_prevents_duplicates() -> None:
     db_manager = DatabaseManager(":memory:")
-    watchlist_repo = SqliteWatchlistRepository(db_manager=db_manager, seed_defaults=False)
+    watchlist_repo = SqliteWatchlistRepository(db_manager=db_manager)
     message_repo = SqliteMessageRepository(db_manager=db_manager)
 
 
+    yesterday = (datetime.now(UTC) - timedelta(days=1)).isoformat()
     # Seed 5 active public channels
     channel_posts: dict[str, list[RawTelegramPostDto]] = {}
     for idx in range(1, 6):
@@ -212,21 +215,21 @@ def test_collector_runs_on_5_public_channels_handles_floodwait_and_prevents_dupl
             handle=f"@moldova_pub_{idx:02d}",
             title=f"Moldova Public {idx:02d}",
             language="RO" if idx <= 3 else "RU",
-            added_by="elena.botnari@scamguard.md",
         )
+        watchlist_repo.follow("usr-1", ch_id)
         channel_posts[ch_id] = [
             RawTelegramPostDto(
                 channelId=ch_id,
                 telegramMessageId=100 + idx,
                 rawText=f"Postare coordonată în Chișinău pe canalul {idx}!",
-                postedAt="2026-11-02T11:00:00Z",
+                postedAt=yesterday,
                 viewCount=1500,
             ),
             RawTelegramPostDto(
                 channelId=ch_id,
                 telegramMessageId=200 + idx,
                 rawText=f"A doua postare în Moldova pe canalul {idx}.",
-                postedAt="2026-11-02T11:05:00Z",
+                postedAt=yesterday,
                 viewCount=1800,
             ),
         ]
@@ -257,9 +260,9 @@ def test_collector_runs_on_5_public_channels_handles_floodwait_and_prevents_dupl
     run_2 = collector_service.poll_active_channels()
     assert run_2.messages_saved == 0
 
-    stored_messages = collector_service.list_messages()
+    stored_messages = message_repo.list_messages()
     assert len(stored_messages) == 10
-    assert len(collector_service.list_runs()) == 2
+    assert len(message_repo.list_collection_runs()) == 2
 
     # Purge source-deleted post raw text while keeping normalised text and hash
     target_msg = stored_messages[0]

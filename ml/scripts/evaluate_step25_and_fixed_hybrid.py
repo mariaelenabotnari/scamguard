@@ -29,15 +29,15 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.db.database import DatabaseManager
 from app.dtos.collector_dto import StoredMessageDto
-from app.repositories.cluster_repository import SqliteClusterRepository
+from app.legacy.cluster_repository import SqliteClusterRepository
 from app.repositories.message_repository import SqliteMessageRepository
 from app.repositories.user_repository import SqliteParameterRepository
-from app.services.clustering_service import ClusteringService
-from app.services.narrative_classifier_service import (
+from app.legacy.clustering_service import ClusteringService
+from app.legacy.narrative_classifier_service import (
     NarrativeClassifierService,
     _NARRATIVE_CATEGORIES,
 )
-from app.services.similarity_service import SimilarityService
+from app.legacy.similarity_service import SimilarityService
 from app.services.text_normaliser import TextNormaliser
 from ml.eval.run import evaluate_clusters, evaluate_similarity
 from ml.scripts.benchmark_comparison import ALL_CLASSES, bootstrap_metric_ci, load_partition

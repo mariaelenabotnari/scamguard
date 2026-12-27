@@ -2,12 +2,12 @@ from typing import Literal, cast
 
 from app.db.database import DatabaseManager
 from app.dtos.collector_dto import RawTelegramPostDto, StoredMessageDto
-from app.repositories.cluster_repository import SqliteClusterRepository
+from app.legacy.cluster_repository import SqliteClusterRepository
+from app.legacy.clustering_service import ClusteringService
+from app.legacy.similarity_service import SimilarityService
 from app.repositories.message_repository import SqliteMessageRepository
 from app.repositories.user_repository import SqliteParameterRepository
 from app.repositories.watchlist_repository import SqliteWatchlistRepository
-from app.services.clustering_service import ClusteringService
-from app.services.similarity_service import SimilarityService
 from app.services.text_normaliser import TextNormaliser
 
 
@@ -339,7 +339,7 @@ def test_similarity_benchmark_52_pairs_achieves_precision_above_90_percent() -> 
 def test_same_channel_messages_are_never_compared_and_clustering_is_reproducible() -> None:
     db_manager = DatabaseManager(":memory:")
     param_repo = SqliteParameterRepository(db_manager=db_manager)
-    watchlist_repo = SqliteWatchlistRepository(db_manager=db_manager, seed_defaults=False)
+    watchlist_repo = SqliteWatchlistRepository(db_manager=db_manager)
     for c_id, h, t, lang in [
         ("ch-01", "@moldova_azi_info", "Moldova Azi Info", "RO"),
         ("ch-02", "@chisinau_express", "Chișinău Express", "RO"),
@@ -350,7 +350,6 @@ def test_same_channel_messages_are_never_compared_and_clustering_is_reproducible
             handle=h,
             title=t,
             language=cast(Literal["RO", "RU", "MIXED"], lang),
-            added_by="admin",
         )
     message_repo = SqliteMessageRepository(db_manager=db_manager)
     cluster_repo = SqliteClusterRepository(db_manager=db_manager)

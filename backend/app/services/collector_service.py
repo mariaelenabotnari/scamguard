@@ -3,10 +3,11 @@
 import random
 import re
 import secrets
+import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import cast
 
 from app.core.errors import AppError
 from app.core.logging import get_logger
@@ -15,10 +16,12 @@ from app.dtos.collector_dto import (
     CollectionRunStatus,
     PurgeDeletedPostReceiptDto,
     RawTelegramPostDto,
-    ResolvedChannelDto,
-    StoredMessageDto,
 )
-from app.dtos.watchlist_dto import ChannelLanguage, WatchlistChannelDto
+from app.dtos.watchlist_dto import (
+    ChannelLanguage,
+    WatchlistChannelDto,
+    normalize_telegram_handle,
+)
 from app.repositories.message_repository import IMessageRepository
 from app.repositories.watchlist_repository import IWatchlistRepository
 from app.services.telegram_client import (
@@ -28,6 +31,20 @@ from app.services.telegram_client import (
 from app.services.text_normaliser import ITextNormaliser
 
 logger = get_logger("collector")
+
+FIRST_DOWNLOAD_DAYS = 30
+
+
+def _flood_message(seconds: int) -> str:
+    return f"Telegram asked to wait {max(1, round(seconds / 60))} min before downloading more."
+
+
+def _already_followed(channel: WatchlistChannelDto) -> AppError:
+    return AppError(
+        code="DUPLICATE_CHANNEL",
+        message=f"{channel.handle} is already on your list.",
+        status_code=409,
+    )
 
 _STANDARD_FOOTER_PATTERNS = [
     re.compile(
@@ -54,22 +71,12 @@ def strip_channel_boilerplate(raw_text: str, known_patterns: list[str]) -> str:
     return "\n".join(kept_lines).strip()
 
 
-class ICollectorService(Protocol):
-    def resolve_and_add_channel(
-        self, handle_or_url: str, added_by: str, backfill_days: int = 7
-    ) -> WatchlistChannelDto: ...
-    def poll_active_channels(self) -> CollectionRunDto: ...
-    def backfill_channel(self, channel_id: str, days: int = 7) -> CollectionRunDto: ...
-    def check_and_purge_deleted_posts(self, channel_id: str | None = None) -> int: ...
-    def list_messages(
-        self, channel_id: str | None = None, limit: int = 100
-    ) -> list[StoredMessageDto]: ...
-    def list_runs(self, channel_id: str | None = None, limit: int = 20) -> list[CollectionRunDto]: ...
-    def purge_deleted_post(self, message_id: str) -> PurgeDeletedPostReceiptDto: ...
+# Telegram allows one login; two accounts pressing "Refresh" must not collect the same posts twice.
+_collection_lock = threading.Lock()
 
 
 class TelegramCollectorService:
-    """Polls active watchlist channels, cleans messy posts, and logs collection runs."""
+    """Adds channels to an account and downloads their new posts."""
 
     def __init__(
         self,
@@ -80,7 +87,8 @@ class TelegramCollectorService:
         sleep_fn: Callable[[float], None] = time.sleep,
         max_retries: int = 3,
         add_jitter: bool = False,
-        analysis_pipeline: object | None = None,
+        max_wait_seconds: float | None = None,
+        on_new_posts: Callable[[], None] = lambda: None,
     ) -> None:
         self._watchlist_repo = watchlist_repo
         self._message_repo = message_repo
@@ -89,44 +97,52 @@ class TelegramCollectorService:
         self._sleep_fn = sleep_fn
         self._max_retries = max_retries
         self._add_jitter = add_jitter
-        self._analysis_pipeline = analysis_pipeline
+        # A web request gives up instead of waiting longer than this for Telegram.
+        self._max_wait_seconds = max_wait_seconds
+        self._on_new_posts = on_new_posts
 
-    def resolve_and_add_channel(
-        self, handle_or_url: str, added_by: str, backfill_days: int = 7
+    def add_channel(
+        self, user_id: str, handle_or_url: str, backfill_days: int = 7
     ) -> WatchlistChannelDto:
-        """Resolves a public channel, adds it to watchlist, and initiates backfill."""
-        resolved: ResolvedChannelDto = self._client.resolve_channel(handle_or_url)
+        """Puts a public channel on this account's list and downloads its recent posts.
 
-        existing = self._watchlist_repo.get_by_handle(resolved.handle)
-        if existing is not None:
+        A channel another account already follows is linked, not stored a second time.
+        """
+        handle = normalize_telegram_handle(handle_or_url)
+        if handle is None:
             raise AppError(
-                code="DUPLICATE_CHANNEL",
-                message=f"Channel '{resolved.handle}' is already on the watch list.",
-                status_code=409,
+                code="INVALID_TELEGRAM_HANDLE",
+                message="Write the channel as @name or https://t.me/name.",
+                status_code=422,
             )
+        known = self._watchlist_repo.find(handle)
+        if known and known.id in self._watchlist_repo.list_followed(user_id):
+            raise _already_followed(known)
 
-        channel_id = f"ch-{resolved.handle.lstrip('@').lower().replace('_', '-')}"
-        ch_lang: ChannelLanguage = "RO"
-        if resolved.language_guess in ("RO", "RU", "MIXED"):
-            ch_lang = resolved.language_guess  # type: ignore
+        resolved = self._client.resolve_channel(handle)
+        channel = self._watchlist_repo.find(resolved.handle, resolved.telegram_channel_id)
+        if channel is None:
+            language: ChannelLanguage = "RO"
+            if resolved.language_guess in ("RO", "RU", "MIXED"):
+                language = cast(ChannelLanguage, resolved.language_guess)
+            channel = self._watchlist_repo.create_channel(
+                channel_id=f"ch-{resolved.handle.lstrip('@').lower().replace('_', '-')}",
+                handle=resolved.handle,
+                title=resolved.title,
+                language=language,
+                subscribers_count=resolved.subscribers_count,
+                telegram_channel_id=resolved.telegram_channel_id,
+            )
+        else:
+            self._watchlist_repo.update_metadata(
+                channel.id, resolved.handle, resolved.title, resolved.subscribers_count
+            )
+        if not self._watchlist_repo.follow(user_id, channel.id):
+            raise _already_followed(channel)
 
-        channel = self._watchlist_repo.create_channel(
-            channel_id=channel_id,
-            handle=resolved.handle,
-            title=resolved.title,
-            language=ch_lang,
-            added_by=added_by,
-            subscribers_count=resolved.subscribers_count,
-            telegram_channel_id=resolved.telegram_channel_id,
-        )
-
-        # Backfill initial messages
-        try:
-            self.backfill_channel(channel_id=channel.id, days=backfill_days)
-        except Exception as exc:
-            logger.warning(f"Initial backfill failed for {channel.handle}: {exc}")
-
-        return channel
+        # Failures are stored with the channel and shown on its row.
+        self.backfill_channel(channel_id=channel.id, days=backfill_days)
+        return self._watchlist_repo.get_by_id(channel.id) or channel
 
     def backfill_channel(self, channel_id: str, days: int = 7) -> CollectionRunDto:
         """Loads the last N days of messages in batches, oldest first."""
@@ -150,14 +166,12 @@ class TelegramCollectorService:
             messages_saved = self._store_fetched_posts(channel.id, posts)
             now_iso = datetime.now(UTC).isoformat()
             self._watchlist_repo.update_last_collection(channel.id, now_iso, last_error=None)
-            if messages_saved > 0 and self._analysis_pipeline is not None:
-                try:
-                    self._analysis_pipeline.run_analysis_pipeline()  # type: ignore[attr-defined]
-                except Exception as exc:
-                    logger.warning(f"Post-backfill analysis pipeline run failed: {exc}")
         except FloodWaitError as flood_err:
             flood_waits_count += 1
-            errors.append(f"FloodWait: wait {flood_err.seconds}s")
+            errors.append(_flood_message(flood_err.seconds))
+            self._watchlist_repo.update_last_collection(
+                channel.id, datetime.now(UTC).isoformat(), last_error=errors[-1]
+            )
         except Exception as exc:
             errors.append(str(exc))
             self._watchlist_repo.update_last_collection(
@@ -177,13 +191,17 @@ class TelegramCollectorService:
             floodWaitsCount=flood_waits_count,
             errorMessage="; ".join(errors) if errors else None,
         )
+        # Even without new posts: a channel that was already stored joins this account's list.
+        self._on_new_posts()
         return self._message_repo.record_collection_run(run)
 
-    def poll_active_channels(self) -> CollectionRunDto:
-        """Incremental polling of active channels with retry, exponential backoff, and run logging."""
+    def poll_active_channels(self, user_id: str | None = None) -> CollectionRunDto:
+        """Downloads new posts of one account's active channels, or of everyone's."""
+        with _collection_lock:
+            return self._poll(self._watchlist_repo.list_to_collect(user_id))
+
+    def _poll(self, active_channels: list[WatchlistChannelDto]) -> CollectionRunDto:
         started_at = datetime.now(UTC).isoformat()
-        channels, _ = self._watchlist_repo.list_paginated(page=1, page_size=500)
-        active_channels = [ch for ch in channels if ch.status == "active"]
 
         channels_polled = 0
         messages_saved = 0
@@ -198,14 +216,32 @@ class TelegramCollectorService:
             while attempt < self._max_retries:
                 attempt += 1
                 try:
-                    fetched_posts = self._client.fetch_messages_since(
-                        channel_id=channel.id,
-                        handle=channel.handle,
-                        min_message_id=last_id,
-                    )
+                    if last_id:
+                        fetched_posts = self._client.fetch_messages_since(
+                            channel_id=channel.id,
+                            handle=channel.handle,
+                            min_message_id=last_id,
+                        )
+                    else:  # The first download failed: don't fetch the channel's whole past.
+                        fetched_posts = self._client.fetch_messages_backfill(
+                            channel_id=channel.id, handle=channel.handle, days=FIRST_DOWNLOAD_DAYS
+                        )
                     break
+                except AppError:
+                    raise  # Telegram isn't connected: the same for every channel.
                 except FloodWaitError as flood_err:
                     flood_waits_count += 1
+                    if (
+                        self._max_wait_seconds is not None
+                        and flood_err.seconds > self._max_wait_seconds
+                    ):
+                        errors.append(f"{channel.handle}: {_flood_message(flood_err.seconds)}")
+                        self._watchlist_repo.update_last_collection(
+                            channel.id,
+                            datetime.now(UTC).isoformat(),
+                            last_error=_flood_message(flood_err.seconds),
+                        )
+                        break
                     wait_time = float(flood_err.seconds)
                     if self._add_jitter:
                         wait_time += random.uniform(1.0, 3.0)
@@ -220,8 +256,7 @@ class TelegramCollectorService:
                     logger.error(f"Error polling {channel.handle} (attempt {attempt}): {exc}")
                     if attempt >= self._max_retries:
                         errors.append(f"{channel.handle}: {exc}")
-                        # Pause channel collection if persistent failure, without stopping others
-                        self._watchlist_repo.update_status(channel.id, "paused")
+                        # Shown on the channel; the next collection tries again.
                         self._watchlist_repo.update_last_collection(
                             channel.id, datetime.now(UTC).isoformat(), last_error=str(exc)
                         )
@@ -238,11 +273,8 @@ class TelegramCollectorService:
                 channel.id, datetime.now(UTC).isoformat(), last_error=None
             )
 
-        if messages_saved > 0 and self._analysis_pipeline is not None:
-            try:
-                self._analysis_pipeline.run_analysis_pipeline()  # type: ignore[attr-defined]
-            except Exception as exc:
-                logger.warning(f"Post-collection analysis pipeline run failed: {exc}")
+        if messages_saved > 0:
+            self._on_new_posts()
 
         finished_at = datetime.now(UTC).isoformat()
         status: CollectionRunStatus = (
@@ -267,8 +299,8 @@ class TelegramCollectorService:
         highest_id = last_id
         messages_saved = 0
 
-        known_boilerplates = self._message_repo.get_channel_boilerplates(channel_id)
         self._detect_and_register_boilerplates(channel_id, posts)
+        known_boilerplates = self._message_repo.get_channel_boilerplates(channel_id)
 
         for post in sorted(posts, key=lambda p: p.telegram_message_id):
             cleaned_text = strip_channel_boilerplate(post.raw_text, known_boilerplates)
@@ -312,8 +344,7 @@ class TelegramCollectorService:
             if ch:
                 channels = [ch]
         else:
-            paged, _ = self._watchlist_repo.list_paginated(page=1, page_size=500)
-            channels = [c for c in paged if c.status == "active"]
+            channels = self._watchlist_repo.list_to_collect()
 
         total_purged = 0
         for channel in channels:
@@ -337,14 +368,6 @@ class TelegramCollectorService:
                     total_purged += 1
 
         return total_purged
-
-    def list_messages(
-        self, channel_id: str | None = None, limit: int = 100
-    ) -> list[StoredMessageDto]:
-        return self._message_repo.list_messages(channel_id=channel_id, limit=limit)
-
-    def list_runs(self, channel_id: str | None = None, limit: int = 20) -> list[CollectionRunDto]:
-        return self._message_repo.list_collection_runs(channel_id=channel_id, limit=limit)
 
     def purge_deleted_post(self, message_id: str) -> PurgeDeletedPostReceiptDto:
         receipt = self._message_repo.purge_deleted_post_raw_text(message_id)

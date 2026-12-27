@@ -1,9 +1,9 @@
 from app.db.database import DatabaseManager
-from app.dtos.narrative_dto import BatchClassifyInputDto, ClassifyItemInputDto
-from app.services.narrative_classifier_service import (
+from app.legacy.narrative_classifier_service import (
     MODEL_VERSION,
     NarrativeClassifierService,
 )
+from app.legacy.narrative_dto import BatchClassifyInputDto, ClassifyItemInputDto
 
 
 def test_12_narrative_categories_batch_inference_unknown_threshold_and_model_version() -> None:

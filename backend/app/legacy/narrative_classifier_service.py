@@ -10,14 +10,14 @@ from pathlib import Path
 from typing import Any, Protocol, cast
 
 from app.db.database import DatabaseManager
-from app.dtos.narrative_dto import (
+from app.legacy.narrative_dto import (
     BatchClassifyInputDto,
     NarrativeCategorySpecDto,
     NarrativeFeedbackDto,
     NarrativePredictionDto,
     TargetType,
 )
-from app.services.similarity_service import (
+from app.legacy.similarity_service import (
     DeterministicMultilingualEmbedder,
     cosine_similarity,
 )

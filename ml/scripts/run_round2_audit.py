@@ -41,12 +41,12 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.db.database import DatabaseManager
 from app.dtos.collector_dto import StoredMessageDto
-from app.services.narrative_classifier_service import (
+from app.legacy.narrative_classifier_service import (
     CURATED_DEBUNKS_PATH,
     NarrativeClassifierService,
     _NARRATIVE_CATEGORIES,
 )
-from app.services.similarity_service import (
+from app.legacy.similarity_service import (
     DeterministicMultilingualEmbedder,
     SentenceTransformerEmbedder,
     SimilarityService,

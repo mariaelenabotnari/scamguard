@@ -33,7 +33,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app.db.database import DatabaseManager
-from app.services.narrative_classifier_service import (
+from app.legacy.narrative_classifier_service import (
     _NARRATIVE_CATEGORIES,
     NarrativeClassifierService,
 )

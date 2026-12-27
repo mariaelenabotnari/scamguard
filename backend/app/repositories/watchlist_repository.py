@@ -1,4 +1,4 @@
-"""Repository layer for monitored Telegram channels on the watch list."""
+"""Channels, stored once, and the list of channels each account follows."""
 
 import sqlite3
 from datetime import UTC, datetime
@@ -9,85 +9,57 @@ from app.dtos.watchlist_dto import ChannelLanguage, WatchlistChannelDto, Watchli
 
 
 class IWatchlistRepository(Protocol):
-    def list_paginated(
-        self, page: int, page_size: int
-    ) -> tuple[list[WatchlistChannelDto], int]: ...
-    def get_by_handle(self, handle: str) -> WatchlistChannelDto | None: ...
     def get_by_id(self, channel_id: str) -> WatchlistChannelDto | None: ...
+    def find(
+        self, handle: str, telegram_channel_id: int | None = None
+    ) -> WatchlistChannelDto | None: ...
     def create_channel(
         self,
         channel_id: str,
         handle: str,
         title: str,
         language: ChannelLanguage,
-        added_by: str,
         subscribers_count: int = 0,
         telegram_channel_id: int | None = None,
     ) -> WatchlistChannelDto: ...
+    def update_metadata(
+        self, channel_id: str, handle: str, title: str, subscribers_count: int
+    ) -> None: ...
     def update_last_collection(
         self, channel_id: str, last_collected_at: str, last_error: str | None = None
     ) -> None: ...
-    def update_metadata(
-        self,
-        channel_id: str,
-        telegram_channel_id: int | None = None,
-        title: str | None = None,
-        subscribers_count: int | None = None,
-    ) -> None: ...
-    def update_status(
-        self, channel_id: str, status: WatchlistStatus
-    ) -> WatchlistChannelDto | None: ...
-    def delete_channel(self, channel_id: str) -> bool: ...
+    def follow(self, user_id: str, channel_id: str) -> bool: ...
+    def unfollow(self, user_id: str, channel_id: str) -> bool: ...
+    def set_status(self, user_id: str, channel_id: str, status: WatchlistStatus) -> bool: ...
+    def list_followed(self, user_id: str) -> dict[str, tuple[WatchlistStatus, str]]: ...
+    def list_channels(self, channel_ids: set[str]) -> list[WatchlistChannelDto]: ...
+    def list_to_collect(self, user_id: str | None = None) -> list[WatchlistChannelDto]: ...
 
 
 class SqliteWatchlistRepository:
-    """Persists watchlist channels in `watchlist_channels` with pagination and seeding."""
-
-    def __init__(self, db_manager: DatabaseManager, seed_defaults: bool = False) -> None:
+    def __init__(self, db_manager: DatabaseManager) -> None:
         self._db = db_manager
         self._db.run_migrations()
-        if seed_defaults:
-            self._seed_defaults()
-
-    def _seed_defaults(self) -> None:
-        """No-op: seed data removed to ensure clean state with real Telegram channels."""
-        pass
-
-    def list_paginated(self, page: int, page_size: int) -> tuple[list[WatchlistChannelDto], int]:
-        cursor = self._db.connection.cursor()
-        cursor.execute("SELECT COUNT(*) AS cnt FROM watchlist_channels")
-        count_row = cursor.fetchone()
-        total = int(count_row["cnt"]) if count_row else 0
-
-        offset = max(0, (page - 1) * page_size)
-        cursor.execute(
-            """
-            SELECT * FROM watchlist_channels
-            ORDER BY rowid DESC
-            LIMIT ? OFFSET ?
-            """,
-            (page_size, offset),
-        )
-        rows = cursor.fetchall()
-        return [self._row_to_dto(row) for row in rows], total
-
-    def get_by_handle(self, handle: str) -> WatchlistChannelDto | None:
-        cursor = self._db.connection.cursor()
-        cursor.execute(
-            "SELECT * FROM watchlist_channels WHERE LOWER(handle) = LOWER(?) LIMIT 1",
-            (handle.strip(),),
-        )
-        row = cursor.fetchone()
-        return self._row_to_dto(row) if row else None
 
     def get_by_id(self, channel_id: str) -> WatchlistChannelDto | None:
-        cursor = self._db.connection.cursor()
-        cursor.execute(
-            "SELECT * FROM watchlist_channels WHERE id = ? LIMIT 1",
-            (channel_id,),
-        )
-        row = cursor.fetchone()
-        return self._row_to_dto(row) if row else None
+        row = self._db.connection.execute(
+            "SELECT * FROM watchlist_channels WHERE id = ?", (channel_id,)
+        ).fetchone()
+        return self._to_dto(row) if row else None
+
+    def find(
+        self, handle: str, telegram_channel_id: int | None = None
+    ) -> WatchlistChannelDto | None:
+        """By Telegram's own number when known, because a channel can change its handle."""
+        row = self._db.connection.execute(
+            """
+            SELECT * FROM watchlist_channels
+            WHERE telegram_channel_id = ? OR LOWER(handle) = LOWER(?)
+            ORDER BY telegram_channel_id IS ? DESC
+            """,
+            (telegram_channel_id, handle.strip(), telegram_channel_id),
+        ).fetchone()
+        return self._to_dto(row) if row else None
 
     def create_channel(
         self,
@@ -95,26 +67,21 @@ class SqliteWatchlistRepository:
         handle: str,
         title: str,
         language: ChannelLanguage,
-        added_by: str,
         subscribers_count: int = 0,
         telegram_channel_id: int | None = None,
     ) -> WatchlistChannelDto:
-        today_str = datetime.now(UTC).strftime("%Y-%m-%d")
-        cursor = self._db.connection.cursor()
-        cursor.execute(
+        self._db.connection.execute(
             """
             INSERT INTO watchlist_channels (
-                id, handle, title, language, status, added_by, added_at, subscribers_count, telegram_channel_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                id, handle, title, language, added_at, subscribers_count, telegram_channel_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 channel_id,
                 handle,
                 title,
                 language,
-                "active",
-                added_by,
-                today_str,
+                datetime.now(UTC).strftime("%Y-%m-%d"),
                 subscribers_count,
                 telegram_channel_id,
             ),
@@ -125,86 +92,99 @@ class SqliteWatchlistRepository:
             handle=handle,
             title=title,
             language=language,
-            status="active",
-            addedBy=added_by,
-            addedAt=today_str,
-            subscribersCount=subscribers_count,
-            telegramChannelId=telegram_channel_id,
+            subscribers_count=subscribers_count,
+            telegram_channel_id=telegram_channel_id,
         )
+
+    def update_metadata(
+        self, channel_id: str, handle: str, title: str, subscribers_count: int
+    ) -> None:
+        self._db.connection.execute(
+            """
+            UPDATE watchlist_channels
+            SET handle = ?, title = ?, subscribers_count = COALESCE(NULLIF(?, 0), subscribers_count)
+            WHERE id = ?
+            """,
+            (handle, title, subscribers_count, channel_id),
+        )
+        self._db.connection.commit()
 
     def update_last_collection(
         self, channel_id: str, last_collected_at: str, last_error: str | None = None
     ) -> None:
-        cursor = self._db.connection.cursor()
-        cursor.execute(
-            """
-            UPDATE watchlist_channels
-            SET last_collected_at = ?, last_error = ?
-            WHERE id = ?
-            """,
+        self._db.connection.execute(
+            "UPDATE watchlist_channels SET last_collected_at = ?, last_error = ? WHERE id = ?",
             (last_collected_at, last_error, channel_id),
         )
         self._db.connection.commit()
 
-    def update_metadata(
-        self,
-        channel_id: str,
-        telegram_channel_id: int | None = None,
-        title: str | None = None,
-        subscribers_count: int | None = None,
-    ) -> None:
-        cursor = self._db.connection.cursor()
-        updates: list[str] = []
-        params: list[object] = []
-        if telegram_channel_id is not None:
-            updates.append("telegram_channel_id = ?")
-            params.append(telegram_channel_id)
-        if title is not None:
-            updates.append("title = ?")
-            params.append(title)
-        if subscribers_count is not None:
-            updates.append("subscribers_count = ?")
-            params.append(subscribers_count)
-        if updates:
-            params.append(channel_id)
-            cursor.execute(
-                f"UPDATE watchlist_channels SET {', '.join(updates)} WHERE id = ?",
-                tuple(params),
-            )
-            self._db.connection.commit()
-
-    def update_status(self, channel_id: str, status: WatchlistStatus) -> WatchlistChannelDto | None:
-        cursor = self._db.connection.cursor()
-        cursor.execute(
-            "UPDATE watchlist_channels SET status = ? WHERE id = ?",
-            (status, channel_id),
+    def follow(self, user_id: str, channel_id: str) -> bool:
+        """False when the account already follows the channel."""
+        cursor = self._db.connection.execute(
+            """
+            INSERT OR IGNORE INTO user_channels (user_id, channel_id, status, added_at)
+            VALUES (?, ?, 'active', ?)
+            """,
+            (user_id, channel_id, datetime.now(UTC).strftime("%Y-%m-%d")),
         )
         self._db.connection.commit()
-        return self.get_by_id(channel_id)
+        return cursor.rowcount > 0
 
-    def delete_channel(self, channel_id: str) -> bool:
-        cursor = self._db.connection.cursor()
-        cursor.execute("DELETE FROM watchlist_channels WHERE id = ?", (channel_id,))
-        deleted = cursor.rowcount > 0
+    def unfollow(self, user_id: str, channel_id: str) -> bool:
+        cursor = self._db.connection.execute(
+            "DELETE FROM user_channels WHERE user_id = ? AND channel_id = ?", (user_id, channel_id)
+        )
         self._db.connection.commit()
-        return deleted
+        return cursor.rowcount > 0
+
+    def set_status(self, user_id: str, channel_id: str, status: WatchlistStatus) -> bool:
+        cursor = self._db.connection.execute(
+            "UPDATE user_channels SET status = ? WHERE user_id = ? AND channel_id = ?",
+            (status, user_id, channel_id),
+        )
+        self._db.connection.commit()
+        return cursor.rowcount > 0
+
+    def list_followed(self, user_id: str) -> dict[str, tuple[WatchlistStatus, str]]:
+        """Channel id -> (status, date added), most recently added first."""
+        rows = self._db.connection.execute(
+            """
+            SELECT channel_id, status, added_at FROM user_channels
+            WHERE user_id = ? ORDER BY added_at DESC, rowid DESC
+            """,
+            (user_id,),
+        ).fetchall()
+        return {
+            str(r["channel_id"]): (cast(WatchlistStatus, str(r["status"])), str(r["added_at"]))
+            for r in rows
+        }
+
+    def list_channels(self, channel_ids: set[str]) -> list[WatchlistChannelDto]:
+        rows = self._db.connection.execute("SELECT * FROM watchlist_channels").fetchall()
+        return [self._to_dto(r) for r in rows if str(r["id"]) in channel_ids]
+
+    def list_to_collect(self, user_id: str | None = None) -> list[WatchlistChannelDto]:
+        """Channels that are active for this account, or for at least one account."""
+        rows = self._db.connection.execute(
+            """
+            SELECT * FROM watchlist_channels w WHERE EXISTS (
+                SELECT 1 FROM user_channels u
+                WHERE u.channel_id = w.id AND u.status = 'active' AND (? IS NULL OR u.user_id = ?)
+            ) ORDER BY w.id
+            """,
+            (user_id, user_id),
+        ).fetchall()
+        return [self._to_dto(r) for r in rows]
 
     @staticmethod
-    def _row_to_dto(row: object) -> WatchlistChannelDto:
-        mapping = dict(cast(sqlite3.Row, row))
-        tg_id = mapping.get("telegram_channel_id")
-        last_coll = mapping.get("last_collected_at")
-        last_err = mapping.get("last_error")
+    def _to_dto(row: sqlite3.Row) -> WatchlistChannelDto:
         return WatchlistChannelDto(
-            id=str(mapping["id"]),
-            handle=str(mapping["handle"]),
-            title=str(mapping["title"]),
-            language=cast(ChannelLanguage, str(mapping["language"])),
-            status=cast(WatchlistStatus, str(mapping["status"])),
-            addedBy=str(mapping["added_by"]),
-            addedAt=str(mapping["added_at"]),
-            subscribersCount=int(str(mapping["subscribers_count"])),
-            telegramChannelId=int(tg_id) if tg_id is not None else None,
-            lastCollectedAt=str(last_coll) if last_coll is not None else None,
-            lastError=str(last_err) if last_err is not None else None,
+            id=str(row["id"]),
+            handle=str(row["handle"]),
+            title=str(row["title"]),
+            language=cast(ChannelLanguage, str(row["language"])),
+            subscribers_count=int(row["subscribers_count"]),
+            telegram_channel_id=row["telegram_channel_id"],
+            last_collected_at=row["last_collected_at"],
+            last_error=row["last_error"],
         )

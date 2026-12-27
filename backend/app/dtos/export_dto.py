@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 ExportFormat = Literal["csv", "json"]
-ExportScope = Literal["clusters", "channels"]
+ExportScope = Literal["groups", "channels"]
 
 
 class ExportQuotaDto(BaseModel):
@@ -24,10 +24,3 @@ class ExportReceiptDto(BaseModel):
     scope: ExportScope
     rows_exported: int = Field(..., alias="rowsExported")
     generated_at: str = Field(..., alias="generatedAt")
-
-
-class TriggerExportInputDto(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
-
-    scope: ExportScope
-    format: ExportFormat

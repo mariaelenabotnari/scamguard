@@ -34,7 +34,11 @@ class Settings(BaseSettings):
     telegram_phone: str | None = None
     telegram_session_path: str = "./sessions/scamguard_collector"
     collection_interval_minutes: int = 10
-    cluster_max_span_minutes: int = 1440
+    # Folder with the fine-tuned narrative model; without it posts are grouped but not labelled.
+    narrative_model_dir: Path = Path(__file__).resolve().parents[3] / "ml/models/transformer_v2/best"
+    # Chosen on held-out channels: 29 of 43 narrative posts found, 64% of the flags correct.
+    # Measure again with ml/tools/eval_heldout.py after training a new model.
+    narrative_flag_threshold: float = Field(default=0.14, gt=0, lt=1)
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

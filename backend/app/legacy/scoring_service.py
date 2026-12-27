@@ -6,7 +6,7 @@ from typing import Any, Literal, Protocol
 
 from app.core.errors import AppError
 from app.db.database import DatabaseManager
-from app.dtos.scoring_dto import (
+from app.legacy.scoring_dto import (
     ChannelDetailDto,
     ChannelJoinedClusterDto,
     ChannelScoreHistoryPointDto,
@@ -17,7 +17,7 @@ from app.dtos.scoring_dto import (
     ScoreBreakdownDto,
     ScoreExplanationDto,
 )
-from app.services.timeline_service import format_chisinau_datetime, parse_utc_timestamp
+from app.legacy.timeline_service import format_chisinau_datetime, parse_utc_timestamp
 
 DEFAULT_SCORING_PARAMETER_VERSION = "v2.0.0-scoring"
 

@@ -6,19 +6,19 @@ from datetime import datetime
 from typing import Protocol
 
 from app.core.errors import AppError
-from app.dtos.cluster_dto import (
+from app.dtos.collector_dto import StoredMessageDto
+from app.legacy.cluster_dto import (
     ClusterChannelAvatarDto,
     ClusterDetailDto,
     ClusterMessageComparisonDto,
     ClusterSummaryDto,
     SimilarityEdgeDto,
 )
-from app.dtos.collector_dto import StoredMessageDto
-from app.repositories.cluster_repository import IClusterRepository
+from app.legacy.cluster_repository import IClusterRepository
+from app.legacy.narrative_classifier_service import INarrativeClassifierService
+from app.legacy.similarity_service import ISimilarityService
 from app.repositories.message_repository import IMessageRepository
 from app.repositories.user_repository import IParameterRepository
-from app.services.narrative_classifier_service import INarrativeClassifierService
-from app.services.similarity_service import ISimilarityService
 
 # Newest messages analysed per run. Pair detection stops early on the time window,
 # so this can be much larger than the old 1000 without scanning the whole archive.

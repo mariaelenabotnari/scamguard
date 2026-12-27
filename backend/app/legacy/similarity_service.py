@@ -10,8 +10,8 @@ import re
 from datetime import datetime
 from typing import Any, Protocol
 
-from app.dtos.cluster_dto import MatchStage, SimilarityEdgeDto
 from app.dtos.collector_dto import StoredMessageDto
+from app.legacy.cluster_dto import MatchStage, SimilarityEdgeDto
 
 USE_DENSE_SIMILARITY_EMBEDDER: bool = os.getenv(
     "SCAMGUARD_USE_DENSE_SIMILARITY_EMBEDDER", "true"

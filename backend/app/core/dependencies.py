@@ -10,38 +10,26 @@ from app.core.config import Settings, get_settings, resolve_secret_key
 from app.core.security import LoginRateLimiter, PasswordHasher, TokenManager
 from app.db.database import DatabaseManager, get_database_manager
 from app.dtos.auth_dto import AuthUserDto
-from app.repositories.cluster_repository import SqliteClusterRepository
+from app.repositories.analysis_repository import AnalysisRepository
 from app.repositories.message_repository import SqliteMessageRepository
-from app.repositories.user_repository import SqliteParameterRepository, SqliteUserRepository
+from app.repositories.user_repository import SqliteUserRepository
 from app.repositories.watchlist_repository import SqliteWatchlistRepository
-from app.services.alert_service import AlertService, IAlertService
-from app.services.analysis_pipeline_service import (
-    AnalysisPipelineService,
-    IAnalysisPipelineService,
-)
+from app.services.analysis_service import AnalysisRunner, AnalysisService
 from app.services.auth_service import AuthService, IAuthService
-from app.services.clustering_service import ClusteringService, IClusteringService
-from app.services.collector_service import (
-    ICollectorService,
-    TelegramCollectorService,
-)
-from app.services.dashboard_service import DashboardService, IDashboardService
-from app.services.export_service import ExportService, IExportService
+from app.services.collector_service import TelegramCollectorService
+from app.services.export_service import ExportService
+from app.services.group_service import GroupService
 from app.services.health_service import HealthService, IHealthService
-from app.services.narrative_classifier_service import (
-    INarrativeClassifierService,
-    NarrativeClassifierService,
-)
-from app.services.scoring_service import IScoringService, ScoringService
-from app.services.search_service import ISearchService, SearchService
-from app.services.similarity_service import SimilarityService
+from app.services.narrative_model import NarrativeModel
+from app.services.search_service import SearchService
 from app.services.telegram_client import (
     ITelegramClientAdapter,
     TelethonClientAdapter,
     UnconfiguredTelegramClientAdapter,
 )
+from app.services.text_embedder import SentenceEmbedder
 from app.services.text_normaliser import TextNormaliser
-from app.services.watchlist_service import IWatchlistService, WatchlistService
+from app.services.watchlist_service import WatchlistService
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 DatabaseDep = Annotated[DatabaseManager, Depends(get_database_manager)]
@@ -71,112 +59,103 @@ def get_auth_service(db_manager: DatabaseDep, settings: SettingsDep) -> IAuthSer
     )
 
 
-def get_watchlist_service(db_manager: DatabaseDep) -> IWatchlistService:
-    watchlist_repo = SqliteWatchlistRepository(db_manager=db_manager)
-    return WatchlistService(repo=watchlist_repo)
+@lru_cache
+def get_narrative_model() -> NarrativeModel:
+    return NarrativeModel(get_settings().narrative_model_dir)
 
 
-def get_collector_service(db_manager: DatabaseDep) -> ICollectorService:
+@lru_cache
+def get_text_embedder() -> SentenceEmbedder:
+    return SentenceEmbedder()
+
+
+def build_analysis_service(db_manager: DatabaseManager) -> AnalysisService:
+    return AnalysisService(
+        db_manager=db_manager,
+        narrative_model=get_narrative_model(),
+        embedder=get_text_embedder(),
+        flag_threshold=get_settings().narrative_flag_threshold,
+    )
+
+
+@lru_cache
+def get_analysis_runner() -> AnalysisRunner:
+    main_db = get_database_manager()
+
+    def build() -> AnalysisService:
+        # Its own connection, so a long run never holds up or half-commits a request's work.
+        path = main_db.sqlite_path
+        return build_analysis_service(main_db if path == ":memory:" else DatabaseManager(path))
+
+    return AnalysisRunner(build, get_narrative_model())
+
+
+AnalysisRunnerDep = Annotated[AnalysisRunner, Depends(get_analysis_runner)]
+
+
+@lru_cache
+def get_telegram_client() -> ITelegramClientAdapter:
+    """One client for the whole app: a session file can only be opened once."""
     settings = get_settings()
-    watchlist_repo = SqliteWatchlistRepository(db_manager=db_manager)
-    message_repo = SqliteMessageRepository(db_manager=db_manager)
-    normaliser = TextNormaliser()
-
     session_file = Path(settings.telegram_session_path).resolve().with_suffix(".session")
-    client: ITelegramClientAdapter
     if settings.telegram_api_id and settings.telegram_api_hash and session_file.exists():
-        client = TelethonClientAdapter(
+        return TelethonClientAdapter(
             session_path=settings.telegram_session_path,
             api_id=settings.telegram_api_id,
             api_hash=settings.telegram_api_hash,
         )
-    else:
-        client = UnconfiguredTelegramClientAdapter()
+    return UnconfiguredTelegramClientAdapter()
 
+
+TelegramClientDep = Annotated[ITelegramClientAdapter, Depends(get_telegram_client)]
+
+
+def get_collector_service(
+    db_manager: DatabaseDep, client: TelegramClientDep, runner: AnalysisRunnerDep
+) -> TelegramCollectorService:
     return TelegramCollectorService(
-        watchlist_repo=watchlist_repo,
-        message_repo=message_repo,
-        normaliser=normaliser,
+        watchlist_repo=SqliteWatchlistRepository(db_manager),
+        message_repo=SqliteMessageRepository(db_manager),
+        normaliser=TextNormaliser(),
         telegram_client=client,
-        sleep_fn=lambda _s: None,
+        max_wait_seconds=20,
+        on_new_posts=runner.request,
     )
 
 
-def get_clustering_service(db_manager: DatabaseDep) -> IClusteringService:
-    message_repo = SqliteMessageRepository(db_manager=db_manager)
-    cluster_repo = SqliteClusterRepository(db_manager=db_manager)
-    param_repo = SqliteParameterRepository(db_manager=db_manager)
-    similarity_service = SimilarityService()
-    narrative_classifier = get_narrative_classifier_service(db_manager=db_manager)
-    return ClusteringService(
-        message_repo=message_repo,
-        cluster_repo=cluster_repo,
-        param_repo=param_repo,
-        similarity_service=similarity_service,
-        narrative_classifier=narrative_classifier,
-        max_span_minutes=get_settings().cluster_max_span_minutes,
-    )
+def get_analysis_repository(db_manager: DatabaseDep) -> AnalysisRepository:
+    return AnalysisRepository(db_manager)
 
 
-def get_analysis_pipeline_service(db_manager: DatabaseDep) -> IAnalysisPipelineService:
-    param_repo = SqliteParameterRepository(db_manager=db_manager)
-    message_repo = SqliteMessageRepository(db_manager=db_manager)
-    normaliser = TextNormaliser()
-    classifier = get_narrative_classifier_service(db_manager=db_manager)
-    clustering = get_clustering_service(db_manager=db_manager)
-    scoring = get_scoring_service(db_manager=db_manager)
-    alert = get_alert_service(db_manager=db_manager)
-    return AnalysisPipelineService(
-        param_repo=param_repo,
-        message_repo=message_repo,
-        normaliser=normaliser,
-        clustering_service=clustering,
-        narrative_classifier=classifier,
-        scoring_service=scoring,
-        alert_service=alert,
-    )
+AnalysisRepositoryDep = Annotated[AnalysisRepository, Depends(get_analysis_repository)]
 
 
-def get_narrative_classifier_service(
-    db_manager: DatabaseDep,
-) -> INarrativeClassifierService:
-    return NarrativeClassifierService(db_manager=db_manager)
+def get_group_service(db_manager: DatabaseDep, repo: AnalysisRepositoryDep) -> GroupService:
+    return GroupService(repo, SqliteWatchlistRepository(db_manager))
 
 
-def get_scoring_service(db_manager: DatabaseDep) -> IScoringService:
-    return ScoringService(db_manager=db_manager)
+GroupServiceDep = Annotated[GroupService, Depends(get_group_service)]
 
 
-def get_alert_service(db_manager: DatabaseDep) -> IAlertService:
-    return AlertService(db_manager=db_manager)
+def get_watchlist_service(
+    db_manager: DatabaseDep, repo: AnalysisRepositoryDep, groups: GroupServiceDep
+) -> WatchlistService:
+    return WatchlistService(SqliteWatchlistRepository(db_manager), repo, groups)
+
+
+WatchlistServiceDep = Annotated[WatchlistService, Depends(get_watchlist_service)]
 
 
 def get_search_service(
-    db_manager: DatabaseDep,
-    scoring_service: Annotated[IScoringService, Depends(get_scoring_service)],
-    clustering_service: Annotated[IClusteringService, Depends(get_clustering_service)],
-) -> ISearchService:
-    return SearchService(
-        db_manager=db_manager,
-        scoring_service=scoring_service,
-        clustering_service=clustering_service,
-    )
+    repo: AnalysisRepositoryDep, watchlist: WatchlistServiceDep, groups: GroupServiceDep
+) -> SearchService:
+    return SearchService(repo, watchlist, groups)
 
 
 def get_export_service(
-    db_manager: DatabaseDep,
-    scoring_service: Annotated[IScoringService, Depends(get_scoring_service)],
-    clustering_service: Annotated[IClusteringService, Depends(get_clustering_service)],
-) -> IExportService:
-    return ExportService(
-        db_manager=db_manager,
-        scoring_service=scoring_service,
-        clustering_service=clustering_service,
-    )
-
-
-def get_dashboard_service(db_manager: DatabaseDep) -> IDashboardService:
-    return DashboardService(db_manager=db_manager)
+    db_manager: DatabaseDep, watchlist: WatchlistServiceDep, groups: GroupServiceDep
+) -> ExportService:
+    return ExportService(db_manager, watchlist, groups)
 
 
 def extract_bearer_token(
@@ -191,20 +170,9 @@ def extract_bearer_token(
 
 HealthServiceDep = Annotated[IHealthService, Depends(get_health_service)]
 AuthServiceDep = Annotated[IAuthService, Depends(get_auth_service)]
-WatchlistServiceDep = Annotated[IWatchlistService, Depends(get_watchlist_service)]
-CollectorServiceDep = Annotated[ICollectorService, Depends(get_collector_service)]
-AnalysisPipelineServiceDep = Annotated[
-    IAnalysisPipelineService, Depends(get_analysis_pipeline_service)
-]
-ClusteringServiceDep = Annotated[IClusteringService, Depends(get_clustering_service)]
-NarrativeClassifierServiceDep = Annotated[
-    INarrativeClassifierService, Depends(get_narrative_classifier_service)
-]
-ScoringServiceDep = Annotated[IScoringService, Depends(get_scoring_service)]
-AlertServiceDep = Annotated[IAlertService, Depends(get_alert_service)]
-SearchServiceDep = Annotated[ISearchService, Depends(get_search_service)]
-ExportServiceDep = Annotated[IExportService, Depends(get_export_service)]
-DashboardServiceDep = Annotated[IDashboardService, Depends(get_dashboard_service)]
+CollectorServiceDep = Annotated[TelegramCollectorService, Depends(get_collector_service)]
+SearchServiceDep = Annotated[SearchService, Depends(get_search_service)]
+ExportServiceDep = Annotated[ExportService, Depends(get_export_service)]
 BearerTokenDep = Annotated[str | None, Depends(extract_bearer_token)]
 
 

@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol, cast
 
 from app.db.database import DatabaseManager
-from app.dtos.cluster_dto import (
+from app.legacy.cluster_dto import (
     ClusterChannelAvatarDto,
     ClusterChannelParticipantDto,
     ClusterDetailDto,
@@ -12,7 +12,7 @@ from app.dtos.cluster_dto import (
     ClusterSummaryDto,
     SimilarityEdgeDto,
 )
-from app.services.timeline_service import (
+from app.legacy.timeline_service import (
     build_dynamic_timeline,
     format_chisinau_datetime,
     format_chisinau_time,
