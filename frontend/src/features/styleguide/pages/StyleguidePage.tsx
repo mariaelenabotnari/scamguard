@@ -75,7 +75,7 @@ export function StyleguidePage() {
               Add Channel
             </Button>
             <Button variant="secondary" leftIcon="filter">
-              Filter Clusters
+              Filter Messages
             </Button>
             <Button variant="outline" rightIcon="download">
               Export CSV
@@ -120,7 +120,7 @@ export function StyleguidePage() {
             <Badge variant="neutral" onDismiss={() => undefined}>
               Feb 1 to Mar 5
             </Badge>
-            <Tooltip content="Score combines cluster share, copy delay, and pair repetition">
+            <Tooltip content="Score combines repeated messages, copy delay, and pair repetition">
               <Button variant="outline" size="sm" leftIcon="circle-info">
                 Hover for Explanation Tooltip
               </Button>
@@ -202,7 +202,7 @@ export function StyleguidePage() {
           </div>
           <EmptyState
             icon="satellite-dish"
-            title="No Coordinated Clusters in Window"
+            title="No Repeated Messages in Window"
             description="No channels exceeded the 0.85 similarity threshold within the last 60 minutes."
             action={
               <Button variant="secondary" size="sm" leftIcon="rotate-right">
@@ -220,7 +220,7 @@ export function StyleguidePage() {
             </span>
             <Icon name="gauge-high" title="Dashboard" />
             <Icon name="satellite-dish" title="Channels" />
-            <Icon name="layer-group" title="Clusters" />
+            <Icon name="layer-group" title="Messages" />
             <Icon name="gear" title="Settings" />
             <Icon name="envelope" title="Messages" />
             <Icon name="chart-pie" title="Analytics" />
@@ -236,7 +236,7 @@ export function StyleguidePage() {
         <Modal
           isOpen={isModalOpen}
           onClose={() => setIsModalOpen(false)}
-          title="Cluster Coordination Evidence"
+          title="Repeated Message Evidence"
           subtitle="Parameter Version v3 • Similarity Threshold ≥ 0.85"
           footer={
             <>

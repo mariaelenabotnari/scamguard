@@ -1,9 +1,8 @@
-import { useQuery } from '@tanstack/react-query';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCurrentUser } from '../../features/auth/useSession';
 import { authService } from '../../services/auth.service';
-import { layoutService, NAV_ITEMS } from '../../services/layout.service';
+import { NAV_ITEMS } from '../../services/layout.service';
 import { AnalysisBanner } from './AnalysisBanner';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
@@ -19,15 +18,6 @@ export function AppShell({ children }: AppShellProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const user = useCurrentUser();
 
-  // The alerts badge shows the real number of open alerts, and nothing when there are none.
-  const summary = useQuery({ queryKey: ['summary'], queryFn: layoutService.summary });
-  const unreadAlertsCount = summary.data?.unreadAlertsCount ?? 0;
-  const navItems = NAV_ITEMS.map((item) =>
-    item.id === 'alerts' && unreadAlertsCount > 0
-      ? { ...item, badgeCount: unreadAlertsCount }
-      : item,
-  );
-
   const handleSearchSubmit = (query: string) => {
     const trimmed = query.trim();
     if (trimmed) {
@@ -39,6 +29,7 @@ export function AppShell({ children }: AppShellProps) {
 
   const handleSignOut = async () => {
     await authService.logout();
+    navigate('/login');
   };
 
   return (
@@ -46,7 +37,7 @@ export function AppShell({ children }: AppShellProps) {
       <div className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-[1440px] flex-col overflow-hidden rounded-shell bg-surface-app shadow-shell lg:flex-row">
         {/* Left Navigation Column */}
         <Sidebar
-          items={navItems}
+          items={NAV_ITEMS}
           isCollapsed={isSidebarCollapsed}
           onToggleCollapse={() => setIsSidebarCollapsed((prev) => !prev)}
           isMobileOpen={isMobileMenuOpen}
@@ -59,11 +50,9 @@ export function AppShell({ children }: AppShellProps) {
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             onSearchSubmit={handleSearchSubmit}
-            unreadAlertsCount={unreadAlertsCount}
             user={user}
             onSignOut={handleSignOut}
             onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
-            onOpenAlerts={() => navigate('/alerts')}
           />
 
           <main className="flex-1">

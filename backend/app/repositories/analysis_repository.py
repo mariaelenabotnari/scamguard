@@ -292,6 +292,13 @@ class AnalysisRepository:
                 "INSERT OR IGNORE INTO dismissed_alerts VALUES (?, ?)", (user_id, alert_id)
             )
 
+    def dismiss_alerts(self, user_id: str, alert_ids: Iterable[str]) -> None:
+        with self._conn as conn:
+            conn.executemany(
+                "INSERT OR IGNORE INTO dismissed_alerts VALUES (?, ?)",
+                [(user_id, alert_id) for alert_id in alert_ids],
+            )
+
     def iter_messages(self, user_id: str) -> Iterable[sqlite3.Row]:
         """Posts of the channels the account follows, newest first."""
         return self._conn.execute(

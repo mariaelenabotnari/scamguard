@@ -23,7 +23,9 @@ describe('Login and register', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('starts with empty fields, sends the identifier, and opens the page asked for', async () => {
-    renderRoutes('/channels'); // not logged in: sent to login first
+    renderRoutes('/messages'); // not logged in: starts at register
+    expect(screen.getByRole('heading', { name: 'Create your account' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Log in' }));
     expect(screen.getByRole('heading', { name: 'Log in' })).toBeInTheDocument();
     expect(screen.getByLabelText(/email or username/i)).toHaveValue('');
     expect(screen.getByLabelText(/^password$/i)).toHaveValue('');
@@ -33,7 +35,7 @@ describe('Login and register', () => {
     fill(/^password$/i, 'secret-123');
     fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
 
-    expect(await screen.findByRole('heading', { name: /^channels$/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Repeated messages' })).toBeInTheDocument();
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toMatch(/\/auth\/login$/);
     expect(JSON.parse(String(init?.body))).toEqual({
@@ -97,7 +99,7 @@ describe('Login and register', () => {
     fill(/username/i, 'maria');
     fill(/^password$/i, 'long-enough-1');
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
-    expect(await screen.findByRole('heading', { name: /^overview$/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Channels' })).toBeInTheDocument();
   });
 
   it('goes back to login after logging out, and skips login when already in', async () => {

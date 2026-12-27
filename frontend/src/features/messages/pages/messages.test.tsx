@@ -4,15 +4,16 @@ import { API, renderApp } from '../../../test/render-app';
 
 const detail = API['/groups/:id'];
 
-describe('Overview', () => {
+describe('Repeated messages', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('shows each message once, possible narratives first, with who posted it and when', async () => {
-    renderApp('/');
+    renderApp('/messages');
     const cards = await screen.findAllByRole('article');
     expect(cards).toHaveLength(API['/groups'].length);
     const first = within(cards[0]);
     expect(first.getByText('Possible narrative: EU, NATO and the West')).toBeInTheDocument();
+    expect(first.getByRole('heading')).toHaveTextContent('3 channels posted this within 60 min');
     const channels = within(first.getByRole('list')).getAllByRole('listitem');
     expect(channels.map((c) => c.textContent)).toEqual([
       'First@first_news',
@@ -27,48 +28,12 @@ describe('Overview', () => {
     );
   });
 
-  it('asks the server for the chosen period and channels', async () => {
-    const { requests } = renderApp('/');
+  it('filters by period and narrative', async () => {
+    const { requests } = renderApp('/messages');
     await screen.findAllByRole('article');
     expect(requests).toContain('GET /groups?days=7');
-    fireEvent.click(screen.getByRole('radio', { name: '30 days' }));
-    fireEvent.click(screen.getByRole('button', { name: '@first_news' }));
-    await waitFor(() => expect(requests).toContain('GET /groups?days=30&channels=ch-first-news'));
-  });
-
-  it('downloads new posts and says how many', async () => {
-    renderApp('/', {
-      'POST /collector/run': { status: 200, body: { messagesSaved: 3, errorMessage: null } },
-    });
-    fireEvent.click(await screen.findByRole('button', { name: /get new posts/i }));
-    expect(await screen.findByText('3 new posts downloaded.')).toBeInTheDocument();
-  });
-
-  it('leads a new account to adding channels', async () => {
-    renderApp('/', { 'GET /watchlist': { status: 200, body: [] } });
-    expect(await screen.findByRole('link', { name: 'Add channels' })).toHaveAttribute(
-      'href',
-      '/channels',
-    );
-  });
-
-  it('shows a server error with a way to try again', async () => {
-    renderApp('/', {
-      'GET /groups': { status: 500, body: { error: { code: 'X', message: 'Database is locked' } } },
-    });
-    expect(await screen.findByText('Database is locked')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
-  });
-});
-
-describe('Shared messages', () => {
-  afterEach(() => vi.unstubAllGlobals());
-
-  it('filters by narrative and by number of channels', async () => {
-    const { requests } = renderApp('/messages');
-    expect(await screen.findAllByRole('article')).toHaveLength(2);
-    fireEvent.change(screen.getByLabelText('Number of channels'), { target: { value: '3' } });
-    expect(screen.getAllByRole('article')).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'all' } });
+    await waitFor(() => expect(requests).toContain('GET /groups'));
 
     await screen.findByRole('option', { name: 'EU, NATO and the West' });
     fireEvent.change(screen.getByLabelText('Which messages'), {
@@ -77,6 +42,26 @@ describe('Shared messages', () => {
     await waitFor(() =>
       expect(requests).toContain('GET /groups?narrative=eu_nato_west&flagged=true'),
     );
+  });
+
+  it('groups by channels that repeat each other and opens what they share', async () => {
+    renderApp('/messages');
+    fireEvent.click(await screen.findByRole('tab', { name: 'By channels' }));
+    const pairs = within(screen.getByRole('list', { name: /repeat each other/i }));
+    const [pair] = pairs.getAllByRole('button');
+    expect(pair).toHaveTextContent('@first_news@second_news2 same messages, 1 possible narrative');
+    fireEvent.click(pair);
+    expect(await screen.findAllByRole('article')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: /stop showing only/i }));
+    expect(screen.queryByRole('button', { name: /stop showing only/i })).toBeNull();
+  });
+
+  it('shows a server error with a way to try again', async () => {
+    renderApp('/messages', {
+      'GET /groups': { status: 500, body: { error: { code: 'X', message: 'Database is locked' } } },
+    });
+    expect(await screen.findByText('Database is locked')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
   });
 
   it('compares the posts of one message and marks the changed words', async () => {
@@ -98,22 +83,5 @@ describe('Shared messages', () => {
       },
     });
     expect(await screen.findByText(/doesn't exist/i)).toBeInTheDocument();
-  });
-});
-
-describe('Alerts', () => {
-  afterEach(() => vi.unstubAllGlobals());
-
-  it('lists alerts by level and dismisses one', async () => {
-    const [alert] = API['/alerts'];
-    const { requests } = renderApp('/alerts', {
-      [`POST /alerts/${alert.id}/dismiss`]: { status: 204 },
-    });
-    fireEvent.click(await screen.findByRole('button', { name: /dismiss/i }));
-    await waitFor(() => expect(requests).toContain(`POST /alerts/${alert.id}/dismiss`));
-    await waitFor(() => expect(requests.filter((r) => r === 'GET /alerts')).toHaveLength(2));
-
-    fireEvent.click(screen.getByRole('tab', { name: /low/i }));
-    expect(screen.getByText('No alerts')).toBeInTheDocument();
   });
 });

@@ -116,6 +116,17 @@ def test_dismissing_an_alert_only_hides_it_for_that_account() -> None:
     assert (unread(ana), unread(ion)) == (0, 1)
 
 
+def test_dismissing_all_alerts_only_hides_the_accounts_own() -> None:
+    api = ApiHarness()
+    ana, ion = api.register("ana_test"), api.register("ion_test")
+    api.publish(post("first_news", 1, NATO, 60), post("second_news", 1, NATO, 50))
+    api.add(ana, "first_news", "second_news")
+    api.add(ion, "first_news")
+    assert api.client.post("/api/v1/alerts/dismiss-all", headers=ana).status_code == 204
+    left = [len(api.client.get("/api/v1/alerts", headers=u).json()) for u in (ana, ion)]
+    assert left == [0, 1]
+
+
 def test_a_channel_nobody_follows_is_no_longer_compared() -> None:
     api = ApiHarness()
     ana = api.register("ana_test")

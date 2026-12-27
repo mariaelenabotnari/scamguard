@@ -9,11 +9,11 @@ export function NotFoundPage() {
         <EmptyState
           icon="triangle-exclamation"
           title="Page Not Found (404)"
-          description="The requested route does not exist in the ScamGuard monitoring workspace."
+          description="This page doesn't exist."
           action={
             <Link to="/">
               <Button variant="primary" size="sm" rightIcon="arrow-right">
-                Return to Overview Dashboard
+                Go to your channels
               </Button>
             </Link>
           }

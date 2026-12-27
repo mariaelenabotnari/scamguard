@@ -62,8 +62,8 @@ export function SearchPage() {
                     </section>
                   ) : null}
                   {groups.length > 0 ? (
-                    <section aria-label="Shared messages found" className="space-y-3">
-                      <h2 className="text-sm font-bold text-ink-primary">Shared messages</h2>
+                    <section aria-label="Repeated messages found" className="space-y-3">
+                      <h2 className="text-sm font-bold text-ink-primary">Repeated messages</h2>
                       <GroupList key={query} groups={groups} />
                     </section>
                   ) : null}

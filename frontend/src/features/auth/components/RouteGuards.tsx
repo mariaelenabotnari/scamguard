@@ -1,11 +1,13 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useCurrentUser } from '../useSession';
 
-/** Pages behind this need an account; others are sent to login and brought back after it. */
+/** Pages behind this need an account; others start at register, and get to the page after it. */
 export function RequireAuth() {
   const location = useLocation();
   if (!useCurrentUser()) {
-    return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
+    return (
+      <Navigate to="/register" replace state={{ from: location.pathname + location.search }} />
+    );
   }
   return <Outlet />;
 }

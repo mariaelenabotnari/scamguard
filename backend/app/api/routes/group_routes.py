@@ -56,6 +56,11 @@ def dismiss_alert(user: CurrentUserDep, alert_id: str, groups: GroupServiceDep) 
     groups.dismiss_alert(user.id, alert_id)
 
 
+@router.post("/alerts/dismiss-all", status_code=204)
+def dismiss_all_alerts(user: CurrentUserDep, groups: GroupServiceDep) -> None:
+    groups.dismiss_all_alerts(user.id)
+
+
 @router.get("/meta/shell-summary", response_model=ShellSummaryDto)
 def get_shell_summary(user: CurrentUserDep, groups: GroupServiceDep) -> ShellSummaryDto:
     return ShellSummaryDto(unreadAlertsCount=groups.count_alerts(user.id))

@@ -1,40 +1,30 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import type { AuthUserDto } from '../../dtos/auth.dto';
+import { useClickOutside } from '../../lib/useClickOutside';
 import { Icon } from '../ui';
+import { NotificationBell } from './NotificationBell';
 
 export interface TopbarProps {
   searchQuery: string;
   onSearchChange: (value: string) => void;
   onSearchSubmit: (query: string) => void;
-  unreadAlertsCount: number;
   user: AuthUserDto | null;
   onSignOut?: () => void;
   onOpenMobileMenu: () => void;
-  onOpenAlerts?: () => void;
 }
 
 export function Topbar({
   searchQuery,
   onSearchChange,
   onSearchSubmit,
-  unreadAlertsCount,
   user,
   onSignOut,
   onOpenMobileMenu,
-  onOpenAlerts,
 }: TopbarProps) {
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
-  const userMenuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (userMenuRef.current && !userMenuRef.current.contains(event.target as Node)) {
-        setIsUserMenuOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+  const userMenuRef = useClickOutside<HTMLDivElement>(isUserMenuOpen, () =>
+    setIsUserMenuOpen(false),
+  );
 
   const handleFormSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -71,23 +61,9 @@ export function Topbar({
         </form>
       </div>
 
-      {/* Right Controls: Alerts Bell, User Menu */}
+      {/* Right Controls: Notifications, User Menu */}
       <div className="flex items-center gap-3">
-        {/* Alerts Bell */}
-        <button
-          type="button"
-          onClick={onOpenAlerts}
-          aria-label={`Notifications (${unreadAlertsCount} unread)`}
-          className="relative inline-flex h-9 w-9 items-center justify-center rounded-full bg-surface-card text-ink-primary shadow-card transition-colors hover:bg-surface-banner"
-        >
-          <Icon name="bell" className="text-sm" />
-          {unreadAlertsCount > 0 ? (
-            <span
-              aria-hidden="true"
-              className="absolute right-1 top-1 flex h-2 w-2 rounded-full bg-status-dangerText ring-2 ring-surface-app"
-            />
-          ) : null}
-        </button>
+        <NotificationBell />
 
         {/* User Profile Avatar & Menu */}
         {user ? (

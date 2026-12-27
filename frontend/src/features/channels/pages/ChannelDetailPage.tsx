@@ -62,7 +62,7 @@ export function ChannelDetailPage() {
     <AppShell>
       <div className="mx-auto max-w-4xl space-y-6">
         <Link
-          to="/channels"
+          to="/"
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-muted hover:text-brand-700"
         >
           <Icon name="chevron-left" className="text-[10px]" />
@@ -119,7 +119,7 @@ export function ChannelDetailPage() {
                   </ul>
                 </Card>
               ) : null}
-              <section aria-label="Shared messages of this channel" className="space-y-4">
+              <section aria-label="Repeated messages of this channel" className="space-y-4">
                 <h2 className="text-sm font-bold text-ink-primary">
                   Messages other channels also posted
                 </h2>

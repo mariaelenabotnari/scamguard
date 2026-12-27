@@ -1,4 +1,4 @@
-import type { MatchKind, NarrativeLabelDto } from '../../dtos/group.dto';
+import type { MatchKind, NarrativeLabelDto, PostGroupDto } from '../../dtos/group.dto';
 
 export const MATCH_TEXT: Record<MatchKind, { label: string; explanation: string }> = {
   forward: {
@@ -30,4 +30,8 @@ export function labelText(label: NarrativeLabelDto): string {
 
 export function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+export function isFlagged(group: PostGroupDto): boolean {
+  return group.label.status === 'possible_narrative';
 }

@@ -10,3 +10,4 @@ export * from './Skeleton';
 export * from './Table';
 export * from './Tabs';
 export * from './Tooltip';
+export { Logo } from './Logo';
