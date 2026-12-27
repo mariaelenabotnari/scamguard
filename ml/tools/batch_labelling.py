@@ -5,6 +5,7 @@ or in a spreadsheet, instead of the web app).
     python ml/tools/batch_labelling.py import batch.json labels.json --annotator claude
 
 labels.json = {"<index>": <class>, ...} for the NON-benign posts only; every other post in the batch is imported as 10 (benign).
+Use 0 for a post that is too unclear to label: it is left out.
 Use a distinct --annotator for each labeller (a person, an LLM) so agreement can be measured.
 """
 
@@ -63,12 +64,14 @@ def export(n: int, mode: str, out: Path, annotator: str, width: int, channels: s
 def import_(batch: Path, labels: Path, annotator: str) -> None:
     posts = json.loads(batch.read_text(encoding="utf-8"))
     pos = {int(k): int(v) for k, v in json.loads(labels.read_text(encoding="utf-8")).items()}
-    bad = [v for v in pos.values() if v not in L.CATEGORIES]
+    bad = [v for v in pos.values() if v and v not in L.CATEGORIES]
     if bad:
         sys.exit(f"Unknown classes: {bad}")
-    for i, p in enumerate(posts):
-        L.record_label(p["uid"], pos.get(i, 10), annotator, p.get("_queue", ""))
-    print(f"imported {len(posts)} labels ({len(pos)} narrative, {len(posts) - len(pos)} benign) for annotator '{annotator}'")
+    kept = [(p, pos.get(i, 10)) for i, p in enumerate(posts) if pos.get(i, 10)]
+    for p, label in kept:
+        L.record_label(p["uid"], label, annotator, p.get("_queue", ""))
+    benign = sum(label == 10 for _, label in kept)
+    print(f"imported {len(kept)} labels ({len(kept) - benign} narrative, {benign} benign) for annotator '{annotator}'; {len(posts) - len(kept)} unclear, left out")
 
 
 def main() -> None:

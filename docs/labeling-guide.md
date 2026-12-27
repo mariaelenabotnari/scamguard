@@ -53,6 +53,12 @@ To ensure the 150-message blind annotation batch is not dominated by routine neu
    - If a post makes a specific factual assertion whose veracity you cannot determine from context and that could plausibly be either a legitimate breaking news report or a fabricated hoax, enter **`not_sure`** in `my_label` and briefly note the ambiguity in `my_note`.
    - Items marked `not_sure` are reported separately and excluded from strict ground-truth error penalization until verified.
 
+4. **Quoted claims**:
+   - A post that repeats a claim from the categories below through a quote (an official, a politician, an "expert"), without doubt, a correction or another side, spreads the claim: label the **category**.
+   - A quote that is only an opinion, a plan or criticism, or a report that gives the other side, stays **`10`**.
+   - A post that mocks or debunks the claim is **`10`**.
+5. **Unclear posts are left out**: when it is not clear whether a post spreads a claim or reports on it, do not guess. Use `0` in a labels file and the post is not used for training.
+
 ---
 
 ## 4. Category Definitions (with 3 Positive & 3 Negative Examples Each)
