@@ -16,7 +16,9 @@ from app.repositories.user_repository import SqliteUserRepository
 from app.repositories.watchlist_repository import SqliteWatchlistRepository
 from app.services.analysis_service import AnalysisRunner, AnalysisService
 from app.services.auth_service import AuthService, IAuthService
+from app.services.channel_directory import CHANNELS
 from app.services.collector_service import TelegramCollectorService
+from app.services.directory_service import DirectoryRunner
 from app.services.export_service import ExportService
 from app.services.group_service import GroupService
 from app.services.health_service import HealthService, IHealthService
@@ -121,6 +123,29 @@ def get_collector_service(
         max_wait_seconds=20,
         on_new_posts=runner.request,
     )
+
+
+@lru_cache
+def get_directory_runner() -> DirectoryRunner:
+    main_db = get_database_manager()
+    settings = get_settings()
+    analysis = get_analysis_runner()
+
+    def build() -> TelegramCollectorService:
+        path = main_db.sqlite_path
+        db = main_db if path == ":memory:" else DatabaseManager(path)
+        return TelegramCollectorService(
+            watchlist_repo=SqliteWatchlistRepository(db),
+            message_repo=SqliteMessageRepository(db),
+            normaliser=TextNormaliser(),
+            telegram_client=get_telegram_client(),
+        )
+
+    entries = CHANNELS if settings.suggested_channels else ()
+    return DirectoryRunner(build, entries, settings.suggested_channels_days, analysis.request)
+
+
+DirectoryRunnerDep = Annotated[DirectoryRunner, Depends(get_directory_runner)]
 
 
 def get_analysis_repository(db_manager: DatabaseDep) -> AnalysisRepository:

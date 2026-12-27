@@ -9,7 +9,7 @@ export interface ChannelPair {
   medianGapSeconds: number;
 }
 
-/** Pairs of channels that posted at least two of the same messages, most in common first. */
+/** Pairs with one of your channels that posted at least two of the same messages. */
 export function findChannelPairs(groups: readonly PostGroupDto[]): ChannelPair[] {
   const found = new Map<
     string,
@@ -19,6 +19,8 @@ export function findChannelPairs(groups: readonly PostGroupDto[]): ChannelPair[]
     const channels = [...group.channels].sort((a, b) => a.handle.localeCompare(b.handle));
     channels.forEach((a, i) => {
       for (const b of channels.slice(i + 1)) {
+        // Two channels you don't follow are not your business.
+        if (!a.followed && !b.followed) continue;
         const id = `${a.channelId},${b.channelId}`;
         const pair = found.get(id) ?? { channels: [a, b], gaps: [], flagged: 0 };
         pair.gaps.push(Math.abs(a.delaySeconds - b.delaySeconds));

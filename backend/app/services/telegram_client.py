@@ -259,6 +259,8 @@ class TelethonClientAdapter:
         self._api_id = api_id
         self._api_hash = api_hash
         self._client: Any = None
+        # Requests and the background download can both be the first to connect.
+        self._connecting = asyncio.Lock()
         self._loop = asyncio.new_event_loop()
         self._thread = threading.Thread(target=self._run_loop, daemon=True, name="TelethonLoopThread")
         self._thread.start()
@@ -281,13 +283,14 @@ class TelethonClientAdapter:
                 status_code=500,
             ) from None
 
-        if self._client is None:
-            sess_path = Path(self._session_path).resolve()
-            sess_path.parent.mkdir(parents=True, exist_ok=True)
-            self._client = TelegramClient(str(sess_path), self._api_id, self._api_hash)
+        async with self._connecting:
+            if self._client is None:
+                sess_path = Path(self._session_path).resolve()
+                sess_path.parent.mkdir(parents=True, exist_ok=True)
+                self._client = TelegramClient(str(sess_path), self._api_id, self._api_hash)
 
-        if not self._client.is_connected():
-            await self._client.connect()
+            if not self._client.is_connected():
+                await self._client.connect()
 
         if not await self._client.is_user_authorized():
             raise AppError(

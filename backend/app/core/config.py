@@ -34,6 +34,10 @@ class Settings(BaseSettings):
     telegram_phone: str | None = None
     telegram_session_path: str = "./sessions/scamguard_collector"
     collection_interval_minutes: int = 10
+    # Also download a built-in list of Moldovan channels, to suggest the ones that post the same
+    # messages as yours. The first download of a channel goes back this many days.
+    suggested_channels: bool = True
+    suggested_channels_days: int = Field(default=14, ge=1, le=60)
     # Folder with the fine-tuned narrative model; without it posts are grouped but not labelled.
     narrative_model_dir: Path = Path(__file__).resolve().parents[3] / "ml/models/transformer_v2/best"
     # Flags about 5% of ordinary posts in the calibration set. On channels never used in training

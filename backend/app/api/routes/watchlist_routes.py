@@ -2,7 +2,12 @@
 
 from fastapi import APIRouter
 
-from app.core.dependencies import CollectorServiceDep, CurrentUserDep, WatchlistServiceDep
+from app.core.dependencies import (
+    CollectorServiceDep,
+    CurrentUserDep,
+    DirectoryRunnerDep,
+    WatchlistServiceDep,
+)
 from app.dtos.group_dto import ChannelDetailDto
 from app.dtos.watchlist_dto import AddWatchlistChannelInputDto, FollowedChannelDto
 
@@ -23,10 +28,12 @@ def add_channel(
     user: CurrentUserDep,
     watchlist: WatchlistServiceDep,
     collector: CollectorServiceDep,
+    directory: DirectoryRunnerDep,
 ) -> FollowedChannelDto:
     """Looks the channel up on Telegram, puts it on the account's list and downloads its last
     30 days of posts. The comparison with other channels then runs in the background."""
     channel = collector.add_channel(user.id, payload.handle_or_url, BACKFILL_DAYS_ON_ADD)
+    directory.request()
     return watchlist.get_channel(user.id, channel.id)
 
 

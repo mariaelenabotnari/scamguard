@@ -4,9 +4,9 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
 
-from app.core.dependencies import CurrentUserDep, GroupServiceDep
+from app.core.dependencies import CurrentUserDep, DirectoryRunnerDep, GroupServiceDep
 from app.dtos.dashboard_dto import ShellSummaryDto
-from app.dtos.group_dto import AlertDto, PostGroupDetailDto, PostGroupDto
+from app.dtos.group_dto import AlertDto, PostGroupDetailDto, PostGroupDto, SuggestionsDto
 
 router = APIRouter(prefix="/api/v1", tags=["groups"])
 
@@ -34,6 +34,22 @@ def list_groups(
 @router.get("/groups/{group_id}", response_model=PostGroupDetailDto)
 def get_group(user: CurrentUserDep, group_id: str, groups: GroupServiceDep) -> PostGroupDetailDto:
     return groups.get_group(user.id, group_id)
+
+
+@router.get("/suggestions", response_model=SuggestionsDto)
+def list_suggestions(
+    user: CurrentUserDep,
+    groups: GroupServiceDep,
+    directory: DirectoryRunnerDep,
+    days: Annotated[int, Query(ge=1, le=365)] = 7,
+) -> SuggestionsDto:
+    """Channels not on the account's list that post the same messages as its channels."""
+    return SuggestionsDto(
+        downloading=directory.running,
+        checked_channels=directory.done,
+        listed_channels=len(directory.entries),
+        channels=groups.suggestions(user.id, days, directory.entries),
+    )
 
 
 @router.get("/narratives", response_model=dict[str, str])

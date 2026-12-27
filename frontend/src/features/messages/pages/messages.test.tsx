@@ -18,7 +18,7 @@ describe('Repeated messages', () => {
     expect(channels.map((c) => c.textContent)).toEqual([
       'First@first_news',
       '+5 min@second_newsEdited copy',
-      '+60 min@third_newsnot on your listSame text',
+      '+60 min@third_newsnot on your list AddSame text',
     ]);
     // Channels of other accounts can't be opened.
     expect(first.queryByRole('link', { name: '@third_news' })).toBeNull();

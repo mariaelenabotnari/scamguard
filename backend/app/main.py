@@ -17,10 +17,15 @@ from app.api.routes.health_routes import v1_system_router
 from app.api.routes.search_routes import router as search_router
 from app.api.routes.watchlist_routes import router as watchlist_router
 from app.core.config import get_settings
-from app.core.dependencies import build_analysis_service, get_analysis_runner
+from app.core.dependencies import (
+    build_analysis_service,
+    get_analysis_runner,
+    get_directory_runner,
+)
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging, get_logger
 from app.db.database import get_database_manager
+from app.repositories.watchlist_repository import SqliteWatchlistRepository
 
 
 @asynccontextmanager
@@ -43,6 +48,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # After an update or with a newly trained model, results are computed again on their own.
     if build_analysis_service(get_database_manager()).is_outdated():
         get_analysis_runner().request()
+    if SqliteWatchlistRepository(get_database_manager()).followed_channel_ids():
+        get_directory_runner().request()
     yield
 
 

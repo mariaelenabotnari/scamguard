@@ -6,7 +6,7 @@ import secrets
 import threading
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import cast
 
 from app.core.errors import AppError
@@ -119,6 +119,49 @@ class TelegramCollectorService:
         if known and known.id in self._watchlist_repo.list_followed(user_id):
             raise _already_followed(known)
 
+        channel = self._store_channel(handle)
+        if not self._watchlist_repo.follow(user_id, channel.id):
+            raise _already_followed(channel)
+
+        # Failures are stored with the channel and shown on its row.
+        self.backfill_channel(channel_id=channel.id, days=backfill_days)
+        return self._watchlist_repo.get_by_id(channel.id) or channel
+
+    def collect_listed_channel(self, handle: str, days: int, refresh_after: timedelta) -> int | None:
+        """Downloads a channel of the built-in list: the last `days` the first time, then only
+        what is new. None when there was nothing to ask Telegram for."""
+        channel = self._watchlist_repo.find(handle)
+        if channel is not None:
+            self._watchlist_repo.mark_in_directory(channel.id)
+            # Followed channels are downloaded by the people who follow them.
+            if self._watchlist_repo.is_followed(channel.id):
+                return None
+            last = channel.last_collected_at
+            if last and datetime.now(UTC) - datetime.fromisoformat(last) < refresh_after:
+                return None
+        else:
+            channel = self._store_channel(handle)
+            self._watchlist_repo.mark_in_directory(channel.id)
+
+        with _collection_lock:
+            last_id = self._message_repo.get_last_message_id(channel.id)
+            posts = (
+                self._client.fetch_messages_since(
+                    channel_id=channel.id, handle=channel.handle, min_message_id=last_id
+                )
+                if last_id
+                else self._client.fetch_messages_backfill(
+                    channel_id=channel.id, handle=channel.handle, days=days
+                )
+            )
+            saved = self._store_fetched_posts(channel.id, posts)
+            self._watchlist_repo.update_last_collection(
+                channel.id, datetime.now(UTC).isoformat(), last_error=None
+            )
+        return saved
+
+    def _store_channel(self, handle: str) -> WatchlistChannelDto:
+        """Looks the channel up on Telegram and stores it once, whoever asked for it."""
         resolved = self._client.resolve_channel(handle)
         channel = self._watchlist_repo.find(resolved.handle, resolved.telegram_channel_id)
         if channel is None:
@@ -137,12 +180,7 @@ class TelegramCollectorService:
             self._watchlist_repo.update_metadata(
                 channel.id, resolved.handle, resolved.title, resolved.subscribers_count
             )
-        if not self._watchlist_repo.follow(user_id, channel.id):
-            raise _already_followed(channel)
-
-        # Failures are stored with the channel and shown on its row.
-        self.backfill_channel(channel_id=channel.id, days=backfill_days)
-        return self._watchlist_repo.get_by_id(channel.id) or channel
+        return channel
 
     def backfill_channel(self, channel_id: str, days: int = 7) -> CollectionRunDto:
         """Loads the last N days of messages in batches, oldest first."""

@@ -60,6 +60,26 @@ export interface GroupFilterDto {
 
 export type AlertSeverity = 'high' | 'medium' | 'low';
 
+/** A channel not on the list that posts the same messages as the channels on it. */
+export interface SuggestionDto {
+  channelId: string;
+  handle: string;
+  title: string;
+  sharedCount: number;
+  medianGapSeconds: number;
+  withChannels: readonly string[];
+  category: string | null;
+  note: string | null;
+  sourceUrl: string | null;
+}
+
+export interface SuggestionsDto {
+  downloading: boolean;
+  checkedChannels: number;
+  listedChannels: number;
+  channels: readonly SuggestionDto[];
+}
+
 export interface AlertDto {
   id: string;
   severity: AlertSeverity;

@@ -20,6 +20,23 @@ describe('Channels', () => {
     await waitFor(() => expect(requests).toContain('GET /groups?days=30'));
   });
 
+  it('suggests channels that post the same messages and adds one', async () => {
+    const [suggestion] = API['/suggestions'].channels;
+    const { requests } = renderApp('/', {
+      'POST /watchlist': { status: 201, body: channel },
+    });
+    const list = await screen.findByRole('list', { name: 'Suggested channels' });
+    expect(list).toHaveTextContent(`${suggestion.sharedCount} of the same messages as`);
+    expect(within(list).getByRole('link', { name: suggestion.note ?? '' })).toHaveAttribute(
+      'href',
+      suggestion.sourceUrl,
+    );
+    fireEvent.click(
+      within(list).getByRole('button', { name: `Add ${suggestion.handle} to your channels` }),
+    );
+    await waitFor(() => expect(requests).toContain('POST /watchlist'));
+  });
+
   it('downloads new posts and says how many', async () => {
     renderApp('/', {
       'POST /collector/run': { status: 200, body: { messagesSaved: 3, errorMessage: null } },
