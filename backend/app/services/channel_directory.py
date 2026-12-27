@@ -1,8 +1,9 @@
 """Popular Moldovan Telegram channels, used to suggest channels that post the same messages.
 
-The list mixes ordinary news outlets, local news, politicians and anonymous pages. Being on it says
-nothing about a channel. A note only records that a published report named the channel, with a
-link so people can judge for themselves. Edit the list freely: handles that stop working are skipped.
+The list mixes ordinary news outlets, local news, politicians, public institutions and anonymous
+pages. Being on it says nothing about a channel. A note only records that a published report named
+the channel, with a link so people can judge for themselves. Edit the list freely: handles that
+stop working are skipped.
 """
 
 from dataclasses import dataclass
@@ -57,6 +58,9 @@ CHANNELS: tuple[DirectoryChannel, ...] = (
     DirectoryChannel("@vesti24md", "News"),
     DirectoryChannel("@onlinemd24", "News"),
     DirectoryChannel("@newsmd24", "News"),
+    DirectoryChannel("@PointNews", "News"),
+    DirectoryChannel("@Ungureanu112", "News"),
+    DirectoryChannel("@protv_chisinau_official", "News"),
     DirectoryChannel("@enewsmd", "News", *_IJC),
     DirectoryChannel("@KpMoldova", "News", *_IJC),
     DirectoryChannel("@canal5ru", "News", *_IJC),
@@ -78,11 +82,20 @@ CHANNELS: tuple[DirectoryChannel, ...] = (
     DirectoryChannel("@causeninfo", "Local and regional", *_DFR),
     DirectoryChannel("@lifeinleova", "Local and regional", *_DFR),
     DirectoryChannel("@md_polit", "Local and regional"),
+    DirectoryChannel("@chisinau_info1", "Local and regional"),
+    DirectoryChannel("@live_chisinau", "Local and regional"),
+    DirectoryChannel("@gazetasp", "Local and regional"),
+    DirectoryChannel("@pridnestrovie_segodnya", "Local and regional"),
     # Politicians
     DirectoryChannel("@igordodon", "Politicians"),
     DirectoryChannel("@Victoria_Furtuna", "Politicians"),
     DirectoryChannel("@tirdea", "Politicians"),
     DirectoryChannel("@dimoglonina", "Politicians"),
+    DirectoryChannel("@ionceban", "Politicians"),
+    # Official
+    DirectoryChannel("@Politia_Republicii_Moldova", "Official"),
+    DirectoryChannel("@PolitiaDeFrontieraRM", "Official"),
+    DirectoryChannel("@Primaria_Chisinau", "Official"),
     # Commentary and anonymous
     DirectoryChannel("@wtfmoldova", "Commentary and anonymous"),
     DirectoryChannel("@md_krot", "Commentary and anonymous", *_IN),
