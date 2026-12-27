@@ -26,6 +26,7 @@
 
    Results go to `post_groups` and `post_group_posts`.
 4. **Label.** `narrative_model.py` runs the fine-tuned model on every version of a shared message. The label of the message is their average. The result is *possible disinformation*, not a verdict. Without a model nothing is labelled.
+   **Built-in channels.** `directory_service.py` also downloads the channels listed in `channel_directory.py` (first their last `SUGGESTED_CHANNELS_DAYS` days, 14 by default, later only new posts), one at a time, through your Telegram account. It runs at startup and after you add a channel or press "Get new posts". Their posts are compared with yours and take part in the risk score, but only messages that a followed channel also posted are kept, so they never cause notifications by themselves. A channel you don't follow is suggested when it posted at least two of the same messages as yours in the chosen period. Set `SUGGESTED_CHANNELS=false` to turn this off.
 5. **Score.** `risk_score.py` gives each channel 0 to 100 points from the last 30 days, stored per day in `channel_risk`:
 
    | Part | Points |

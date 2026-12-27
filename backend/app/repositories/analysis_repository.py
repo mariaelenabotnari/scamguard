@@ -43,7 +43,7 @@ class AnalysisRepository:
         return self._db.connection
 
     def load_posts(self, since_epoch: int) -> list[Post]:
-        """Posts of every channel that at least one account follows, oldest first."""
+        """Posts of followed channels and of the built-in list, oldest first."""
         rows = self._conn.execute(
             """
             SELECT m.id, m.channel_id, m.posted_at, m.telegram_message_id,
@@ -54,7 +54,8 @@ class AnalysisRepository:
             JOIN message_norm n ON n.message_id = m.id
             LEFT JOIN message_texts t ON t.message_id = m.id
             WHERE m.posted_at >= ?
-              AND EXISTS (SELECT 1 FROM user_channels u WHERE u.channel_id = m.channel_id)
+              AND (w.in_directory = 1
+                   OR EXISTS (SELECT 1 FROM user_channels u WHERE u.channel_id = m.channel_id))
             ORDER BY m.posted_at, m.id
             """,
             (datetime.fromtimestamp(since_epoch, UTC).strftime("%Y-%m-%dT%H:%M:%S"),),

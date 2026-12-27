@@ -5,6 +5,7 @@ import type {
   PostGroupDetailDto,
   PostGroupDto,
   SearchResultsDto,
+  SuggestionsDto,
 } from '../dtos/group.dto';
 import { httpClient } from '../lib/api/http-client';
 
@@ -24,6 +25,7 @@ export const groupService = {
   list: (filter: GroupFilterDto = {}) =>
     httpClient.get<readonly PostGroupDto[]>(`/groups${toQuery(filter)}`),
   detail: (id: string) => httpClient.get<PostGroupDetailDto>(`/groups/${encodeURIComponent(id)}`),
+  suggestions: (days: number) => httpClient.get<SuggestionsDto>(`/suggestions?days=${days}`),
   narratives: () => httpClient.get<Readonly<Record<string, string>>>('/narratives'),
   alerts: () => httpClient.get<readonly AlertDto[]>('/alerts'),
   dismissAlert: (id: string) =>

@@ -2,7 +2,9 @@
 
 import sqlite3
 import time
+from collections import Counter, defaultdict
 from collections.abc import Sequence
+from statistics import median_low
 from typing import cast
 
 from app.core.errors import AppError
@@ -14,9 +16,11 @@ from app.dtos.group_dto import (
     NarrativeLabelDto,
     PostGroupDetailDto,
     PostGroupDto,
+    SuggestionDto,
 )
 from app.repositories.analysis_repository import AnalysisRepository
 from app.repositories.watchlist_repository import IWatchlistRepository
+from app.services.channel_directory import DirectoryChannel
 from app.services.narrative_model import NARRATIVE_NAMES, narrative_name
 from app.services.text_diff import word_diff
 from app.services.time_format import display_time
@@ -37,6 +41,10 @@ def label_dto(row: sqlite3.Row) -> NarrativeLabelDto:
         narrative=narrative_name(str(row["narrative"])),
         score=row["flag_score"],
     )
+
+
+MIN_SHARED_TO_SUGGEST = 2
+MAX_SUGGESTIONS = 10
 
 
 class GroupService:
@@ -81,6 +89,54 @@ class GroupService:
                 )
             ]
         return [self._to_dto(r, posts_of[str(r["id"])], followed) for r in rows]
+
+    def suggestions(
+        self, user_id: str, days: int, listed: Sequence[DirectoryChannel]
+    ) -> list[SuggestionDto]:
+        """Channels that posted at least two of the same messages as the account's channels in
+        the period: most messages in common first, then the fastest."""
+        followed = set(self._channels.list_followed(user_id))
+        rows = self._repo.group_rows(user_id, int(time.time()) - days * 86_400)
+        posts_of = self._repo.group_posts([str(r["id"]) for r in rows])
+        gaps: dict[str, list[int]] = defaultdict(list)
+        partners: dict[str, Counter[str]] = defaultdict(Counter)
+        about: dict[str, sqlite3.Row] = {}
+        for posts in posts_of.values():
+            first: dict[str, sqlite3.Row] = {}
+            for post in posts:
+                first.setdefault(str(post["channel_id"]), post)
+            mine = [p for channel_id, p in first.items() if channel_id in followed]
+            for channel_id, post in first.items():
+                if channel_id in followed or not mine:
+                    continue
+                about[channel_id] = post
+                gaps[channel_id].append(
+                    min(abs(int(post["posted_at"]) - int(p["posted_at"])) for p in mine)
+                )
+                partners[channel_id].update(str(p["handle"]) for p in mine)
+
+        notes = {c.handle.lower(): c for c in listed}
+        found = []
+        for channel_id, own in gaps.items():
+            if len(own) < MIN_SHARED_TO_SUGGEST:
+                continue
+            post = about[channel_id]
+            entry = notes.get(str(post["handle"]).lower())
+            found.append(
+                SuggestionDto(
+                    channel_id=channel_id,
+                    handle=str(post["handle"]),
+                    title=str(post["title"]),
+                    shared_count=len(own),
+                    median_gap_seconds=int(median_low(own)),
+                    with_channels=[h for h, _ in partners[channel_id].most_common(3)],
+                    category=entry.category if entry else None,
+                    note=entry.note if entry else None,
+                    source_url=entry.source_url if entry else None,
+                )
+            )
+        found.sort(key=lambda s: (-s.shared_count, s.median_gap_seconds, s.handle))
+        return found[:MAX_SUGGESTIONS]
 
     def get_group(self, user_id: str, group_id: str) -> PostGroupDetailDto:
         row = next((r for r in self._repo.group_rows(user_id) if r["id"] == group_id), None)

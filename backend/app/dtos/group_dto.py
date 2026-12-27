@@ -83,6 +83,27 @@ class AnalysisStatusDto(CamelModel):
     narrative_model_installed: bool
 
 
+class SuggestionDto(CamelModel):
+    """A channel the account doesn't follow that posts the same messages as its channels."""
+
+    channel_id: str
+    handle: str
+    title: str
+    shared_count: int
+    median_gap_seconds: int
+    with_channels: list[str]
+    category: str | None = None
+    note: str | None = None
+    source_url: str | None = None
+
+
+class SuggestionsDto(CamelModel):
+    downloading: bool
+    checked_channels: int
+    listed_channels: int
+    channels: list[SuggestionDto]
+
+
 class AlertDto(CamelModel):
     id: str
     severity: Literal["high", "medium", "low"]

@@ -1,23 +1,25 @@
 import { Link } from 'react-router-dom';
 import { Icon } from '../../../components/ui';
 import type { GroupChannelDto } from '../../../dtos/group.dto';
+import { FollowButton } from '../../channels/components/FollowButton';
 import { formatDuration, MATCH_TEXT } from '../wording';
 
 export interface ChannelTimelineProps {
   channels: readonly GroupChannelDto[];
-  /** Show only the first channels, with the number of hidden ones. */
+  /** Show only the first channels and your own, with the number of hidden ones. */
   limit?: number;
 }
 
 /** Who posted the message, in order, and how long after the first channel. */
 export function ChannelTimeline({ channels, limit = channels.length }: ChannelTimelineProps) {
-  const hidden = channels.length - limit;
+  const shown = channels.filter((channel, index) => index < limit || channel.followed);
+  const hidden = channels.length - shown.length;
   return (
     <ol
       aria-label="Who posted it, in order"
       className="ml-1.5 self-start border-l-2 border-brand-100"
     >
-      {channels.slice(0, limit).map((channel, index) => (
+      {shown.map((channel, index) => (
         <li
           key={channel.channelId}
           className="relative flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1.5 pl-5 text-xs"
@@ -39,12 +41,10 @@ export function ChannelTimeline({ channels, limit = channels.length }: ChannelTi
               {channel.handle}
             </Link>
           ) : (
-            <span
-              className="font-bold text-ink-secondary"
-              title="Not on your list; collected for another account."
-            >
+            <span className="inline-flex flex-wrap items-center gap-1.5 font-bold text-ink-secondary">
               {channel.handle}
-              <span className="ml-1.5 font-medium text-ink-muted">not on your list</span>
+              <span className="font-medium text-ink-muted">not on your list</span>
+              <FollowButton handle={channel.handle} />
             </span>
           )}
           {channel.matchKind ? (

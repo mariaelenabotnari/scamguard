@@ -28,6 +28,9 @@ class IWatchlistRepository(Protocol):
     def update_last_collection(
         self, channel_id: str, last_collected_at: str, last_error: str | None = None
     ) -> None: ...
+    def mark_in_directory(self, channel_id: str) -> None: ...
+    def is_followed(self, channel_id: str) -> bool: ...
+    def followed_channel_ids(self) -> set[str]: ...
     def follow(self, user_id: str, channel_id: str) -> bool: ...
     def unfollow(self, user_id: str, channel_id: str) -> bool: ...
     def set_status(self, user_id: str, channel_id: str, status: WatchlistStatus) -> bool: ...
@@ -117,6 +120,20 @@ class SqliteWatchlistRepository:
             (last_collected_at, last_error, channel_id),
         )
         self._db.connection.commit()
+
+    def mark_in_directory(self, channel_id: str) -> None:
+        self._db.connection.execute(
+            "UPDATE watchlist_channels SET in_directory = 1 WHERE id = ?", (channel_id,)
+        )
+        self._db.connection.commit()
+
+    def is_followed(self, channel_id: str) -> bool:
+        return channel_id in self.followed_channel_ids()
+
+    def followed_channel_ids(self) -> set[str]:
+        """Channels on the list of at least one account, paused ones included."""
+        rows = self._db.connection.execute("SELECT DISTINCT channel_id FROM user_channels")
+        return {str(r["channel_id"]) for r in rows}
 
     def follow(self, user_id: str, channel_id: str) -> bool:
         """False when the account already follows the channel."""

@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 
+from app.services.channel_directory import DirectoryChannel
 from tests.support import ApiHarness, post
 
 RECORDED = Path(__file__).resolve().parents[2] / "frontend/src/test/api-responses.json"
@@ -36,9 +37,11 @@ def _responses() -> dict[str, object]:
         post("first_news", 1, NATO, 100),
         post("second_news", 7, f"URGENT! {NATO}. Distribuie!", 95),
         post("third_news", 4, NATO, 40),
+        post("third_news", 5, NEWS, 20),
         post("first_news", 2, NEWS, 90),
         post("second_news", 8, NEWS, 30),
     )
+    api.directory_entries.append(DirectoryChannel("@third_news", "News", "Note", "https://x.md"))
     api.add(other, "third_news")
     api.add(user, "first_news", "second_news")
 
@@ -59,6 +62,7 @@ def _responses() -> dict[str, object]:
         "/alerts": get("/alerts"),
         "/search": get("/search?q=news"),
         "/analysis/status": get("/analysis/status"),
+        "/suggestions": get("/suggestions"),
         "/meta/shell-summary": get("/meta/shell-summary"),
         "/export/quota": get("/export/quota"),
     }

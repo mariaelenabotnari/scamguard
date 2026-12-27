@@ -33,6 +33,7 @@ Email addresses are checked for format only: no message is sent, so owning the a
 |---|---|
 | `GET /groups` | Messages posted by several channels, at least one of them on your list. Filters: `days`, `channels` (comma-separated ids), `narrative`, `flagged`, `q`. |
 | `GET /groups/{id}` | Every post of one message with the words that differ from the first post. |
+| `GET /suggestions?days=` | Channels not on your list that posted at least two of the same messages as yours, and how far the download of the built-in list is. |
 | `GET /narratives` | Narrative keys and names. |
 | `GET /alerts` | Possible disinformation posted by several channels, newest first. Shown as notifications under the bell. |
 | `POST /alerts/{id}/dismiss`, `POST /alerts/dismiss-all` | Deletes one or all notifications, for this account only. |

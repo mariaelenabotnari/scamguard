@@ -2,6 +2,7 @@
 
 import importlib.util
 import sqlite3
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType
@@ -26,12 +27,20 @@ class DatabaseManager:
 
     def __init__(self, sqlite_path: str = ":memory:") -> None:
         self._sqlite_path = sqlite_path
-        self._conn = sqlite3.connect(sqlite_path, check_same_thread=False)
-        self._conn.row_factory = sqlite3.Row
-        if sqlite_path != ":memory:":
-            # The analysis writes from its own connection while requests are being answered.
-            self._conn.execute("PRAGMA journal_mode = WAL")
-            self._conn.execute("PRAGMA busy_timeout = 15000")
+        # Requests run in several threads at once. Sharing one connection between them mixes up
+        # their results, so each thread has its own. An in-memory database only has one.
+        self._per_thread = threading.local()
+        self._shared = self._connect() if sqlite_path == ":memory:" else None
+        self._migration_lock = threading.Lock()
+        self._migrated_to: str | None = None
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self._sqlite_path, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        if self._sqlite_path != ":memory:":
+            conn.execute("PRAGMA busy_timeout = 15000")
+            conn.execute("PRAGMA journal_mode = WAL")
+        return conn
 
     @property
     def sqlite_path(self) -> str:
@@ -39,11 +48,23 @@ class DatabaseManager:
 
     @property
     def connection(self) -> sqlite3.Connection:
-        return self._conn
+        if self._shared is not None:
+            return self._shared
+        conn: sqlite3.Connection | None = getattr(self._per_thread, "connection", None)
+        if conn is None:
+            conn = self._per_thread.connection = self._connect()
+        return conn
 
     def run_migrations(self) -> str:
+        """Brings the database up to date; every later call returns at once."""
+        with self._migration_lock:
+            if self._migrated_to is None:
+                self._migrated_to = self._migrate()
+            return self._migrated_to
+
+    def _migrate(self) -> str:
         migrations = _load_migrations()
-        cursor = self._conn.cursor()
+        cursor = self.connection.cursor()
         cursor.execute(
             """
             CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -76,12 +97,12 @@ class DatabaseManager:
             )
             latest_revision = revision_id
 
-        self._conn.commit()
+        self.connection.commit()
         return latest_revision
 
     def get_current_revision(self) -> str:
         self.run_migrations()
-        cursor = self._conn.cursor()
+        cursor = self.connection.cursor()
         cursor.execute("SELECT revision FROM schema_migrations ORDER BY revision DESC LIMIT 1")
         row = cursor.fetchone()
         return str(row["revision"]) if row else str(datetime.now(UTC))

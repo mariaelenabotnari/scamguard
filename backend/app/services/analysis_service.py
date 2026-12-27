@@ -110,7 +110,13 @@ class AnalysisService:
         on_stage: StageCallback,
         engine: str,
     ) -> None:
-        groups = build_groups(posts, find_matches(posts, embedder))
+        followed = self._channels.followed_channel_ids()
+        # Messages that only channels of the built-in list posted are never shown to anyone.
+        groups = [
+            g
+            for g in build_groups(posts, find_matches(posts, embedder))
+            if any(p.channel_id in followed for p in g.posts)
+        ]
         on_stage("Checking repeated messages for disinformation")
         labels = self._label(groups)
         labelled = [
@@ -122,7 +128,11 @@ class AnalysisService:
         channels = self._channels.list_channels({p.channel_id for p in posts})
         scored_from = now - SCORED_DAYS * 86_400
         counts = Counter({c.id: 0 for c in self._channels.list_to_collect()})
-        counts.update(p.channel_id for p in posts if p.posted_at >= scored_from and p.text.strip())
+        counts.update(
+            p.channel_id
+            for p in posts
+            if p.channel_id in followed and p.posted_at >= scored_from and p.text.strip()
+        )
         risks = score_channels(
             dict(counts),
             [_shared(g) for g in labelled if g.group.posts[0].posted_at >= scored_from],
