@@ -1,53 +1,57 @@
-"""User and system parameter repositories backed by SQLite/PostgreSQL."""
+"""User, login-session and system parameter repositories backed by SQLite."""
 
 import os
+import sqlite3
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Protocol, cast
+from typing import Protocol
 
 from app.core.security import PasswordHasher
 from app.db.database import DatabaseManager
-from app.dtos.auth_dto import SystemParametersDto, UserRole
+from app.dtos.auth_dto import SystemParametersDto
 
 
 @dataclass(frozen=True)
 class StoredUserRecord:
     id: str
     email: str
-    full_name: str
-    organization: str
-    role: UserRole
+    username: str
     password_hash: str
     created_at: str
-    username: str = ""
-    is_verified: bool = True
+
+
+@dataclass(frozen=True)
+class StoredSessionRecord:
+    id: str
+    user_id: str
+    refresh_jti: str
+    previous_refresh_jti: str | None
+    rotated_at: int
+    expires_at: int
+    revoked: bool
 
 
 class IUserRepository(Protocol):
     def get_by_email(self, email: str) -> StoredUserRecord | None: ...
     def get_by_username(self, username: str) -> StoredUserRecord | None: ...
-    def get_by_identifier(self, identifier: str) -> StoredUserRecord | None: ...
     def get_by_id(self, user_id: str) -> StoredUserRecord | None: ...
     def create_user(
-        self,
-        user_id: str,
-        email: str,
-        full_name: str,
-        organization: str,
-        role: UserRole,
-        password_hash: str,
-        username: str = "",
-        is_verified: bool = True,
-    ) -> StoredUserRecord: ...
-    def store_verification_code(
-        self, email: str, code: str, expires_at: str
+        self, user_id: str, email: str, username: str, password_hash: str
+    ) -> StoredUserRecord | None: ...
+    def update_password_hash(self, user_id: str, password_hash: str) -> None: ...
+    def create_session(
+        self, session_id: str, user_id: str, refresh_jti: str, expires_at: int
     ) -> None: ...
-    def get_verification_code(self, email: str) -> tuple[str, str] | None: ...
-    def mark_email_verified(self, email: str) -> None: ...
+    def get_session(self, session_id: str) -> StoredSessionRecord | None: ...
+    def rotate_session(
+        self, session_id: str, old_jti: str, new_jti: str, expires_at: int
+    ) -> bool: ...
+    def revoke_session(self, session_id: str) -> None: ...
 
 
 class SqliteUserRepository:
-    """Persists users in the `users` and `user_profiles` tables.
+    """Persists accounts in `users` and logins in `auth_sessions`.
 
     Demo accounts with known passwords are only created when SCAMGUARD_SEED_DEMO_USERS is set
     (the test suite does this); a real deployment starts with no accounts.
@@ -60,262 +64,102 @@ class SqliteUserRepository:
             self._seed_defaults(hasher)
 
     def _seed_defaults(self, hasher: PasswordHasher) -> None:
-        cursor = self._db.connection.cursor()
-        cursor.execute("SELECT COUNT(*) AS cnt FROM users")
-        row = cursor.fetchone()
-        if row and int(row["cnt"]) > 0:
+        if self._db.connection.execute("SELECT 1 FROM users LIMIT 1").fetchone():
             return
+        self.create_user(
+            "usr-elena-01",
+            "elena.botnari@scamguard.md",
+            "elena_botnari",
+            hasher.hash_password("scamguard2026"),
+        )
+        self.create_user(
+            "usr-ion-02",
+            "ion.rusu@scamguard.md",
+            "ion_rusu",
+            hasher.hash_password("journalist2026"),
+        )
 
-        admin_hash = hasher.hash_password("scamguard2026")
-        journalist_hash = hasher.hash_password("journalist2026")
-        now_iso = "2026-09-18T10:00:00Z"
-
-        cursor.execute(
-            """
-            INSERT OR IGNORE INTO users (
-                id, email, full_name, organization, role, password_hash, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                "usr-elena-01",
-                "elena.botnari@scamguard.md",
-                "Elena Botnari",
-                "Moldova Civic Media Lab",
-                "admin",
-                admin_hash,
-                now_iso,
-            ),
-        )
-        cursor.execute(
-            """
-            INSERT OR IGNORE INTO user_profiles (
-                user_id, username, email, is_verified, created_at
-            ) VALUES (?, ?, ?, ?, ?)
-            """,
-            (
-                "usr-elena-01",
-                "elena.botnari",
-                "elena.botnari@scamguard.md",
-                1,
-                now_iso,
-            ),
-        )
-        cursor.execute(
-            """
-            INSERT OR IGNORE INTO users (
-                id, email, full_name, organization, role, password_hash, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                "usr-ion-02",
-                "ion.rusu@scamguard.md",
-                "Ion Rusu",
-                "Chisinau Investigative Desk",
-                "journalist",
-                journalist_hash,
-                now_iso,
-            ),
-        )
-        cursor.execute(
-            """
-            INSERT OR IGNORE INTO user_profiles (
-                user_id, username, email, is_verified, created_at
-            ) VALUES (?, ?, ?, ?, ?)
-            """,
-            (
-                "usr-ion-02",
-                "ion.rusu",
-                "ion.rusu@scamguard.md",
-                1,
-                now_iso,
-            ),
-        )
-        self._db.connection.commit()
-
-    @staticmethod
-    def _row_to_record(row: Any) -> StoredUserRecord:
-        keys = row.keys() if hasattr(row, "keys") else []
-        username = str(row["username"]) if "username" in keys and row["username"] else ""
-        has_verified_col = "is_verified" in keys and row["is_verified"] is not None
-        is_verified_val = row["is_verified"] if has_verified_col else 1
-        return StoredUserRecord(
-            id=str(row["id"]),
-            email=str(row["email"]),
-            full_name=str(row["full_name"]),
-            organization=str(row["organization"]),
-            role=cast(UserRole, str(row["role"])),
-            password_hash=str(row["password_hash"]),
-            created_at=str(row["created_at"]),
-            username=username or str(row["email"]).split("@")[0],
-            is_verified=bool(is_verified_val),
-        )
+    def _find(self, condition: str, value: str) -> StoredUserRecord | None:
+        row = self._db.connection.execute(
+            f"SELECT id, email, username, password_hash, created_at FROM users WHERE {condition}",
+            (value,),
+        ).fetchone()
+        return StoredUserRecord(**dict(row)) if row else None
 
     def get_by_email(self, email: str) -> StoredUserRecord | None:
-        cursor = self._db.connection.cursor()
-        cursor.execute(
-            """
-            SELECT u.*, p.username, COALESCE(p.is_verified, 1) AS is_verified
-            FROM users u
-            LEFT JOIN user_profiles p ON u.id = p.user_id
-            WHERE LOWER(u.email) = LOWER(?)
-            LIMIT 1
-            """,
-            (email.strip(),),
-        )
-        row = cursor.fetchone()
-        if not row:
-            return None
-        return self._row_to_record(row)
+        return self._find("LOWER(email) = LOWER(?)", email.strip())
 
     def get_by_username(self, username: str) -> StoredUserRecord | None:
-        cursor = self._db.connection.cursor()
-        cursor.execute(
-            """
-            SELECT u.*, p.username, COALESCE(p.is_verified, 1) AS is_verified
-            FROM users u
-            JOIN user_profiles p ON u.id = p.user_id
-            WHERE LOWER(p.username) = LOWER(?)
-            LIMIT 1
-            """,
-            (username.strip(),),
-        )
-        row = cursor.fetchone()
-        if not row:
-            return None
-        return self._row_to_record(row)
-
-    def get_by_identifier(self, identifier: str) -> StoredUserRecord | None:
-        clean = identifier.strip().lower()
-        cursor = self._db.connection.cursor()
-        cursor.execute(
-            """
-            SELECT u.*, p.username, COALESCE(p.is_verified, 1) AS is_verified
-            FROM users u
-            LEFT JOIN user_profiles p ON u.id = p.user_id
-            WHERE LOWER(u.email) = ? OR LOWER(p.username) = ?
-            LIMIT 1
-            """,
-            (clean, clean),
-        )
-        row = cursor.fetchone()
-        if not row:
-            return None
-        return self._row_to_record(row)
+        return self._find("LOWER(username) = LOWER(?)", username.strip())
 
     def get_by_id(self, user_id: str) -> StoredUserRecord | None:
-        cursor = self._db.connection.cursor()
-        cursor.execute(
-            """
-            SELECT u.*, p.username, COALESCE(p.is_verified, 1) AS is_verified
-            FROM users u
-            LEFT JOIN user_profiles p ON u.id = p.user_id
-            WHERE u.id = ?
-            LIMIT 1
-            """,
-            (user_id,),
-        )
-        row = cursor.fetchone()
-        if not row:
-            return None
-        return self._row_to_record(row)
+        return self._find("id = ?", user_id)
 
     def create_user(
-        self,
-        user_id: str,
-        email: str,
-        full_name: str,
-        organization: str,
-        role: UserRole,
-        password_hash: str,
-        username: str = "",
-        is_verified: bool = True,
-    ) -> StoredUserRecord:
-        now_iso = datetime.now(UTC).isoformat()
-        resolved_username = username.strip().lower() or email.strip().lower().split("@")[0]
-        cursor = self._db.connection.cursor()
-        cursor.execute(
-            """
-            INSERT INTO users (
-                id, email, full_name, organization, role, password_hash, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                user_id,
-                email.strip().lower(),
-                full_name.strip(),
-                organization.strip() or "Independent Researcher",
-                role,
-                password_hash,
-                now_iso,
-            ),
-        )
-        cursor.execute(
-            """
-            INSERT OR REPLACE INTO user_profiles (
-                user_id, username, email, is_verified, created_at
-            ) VALUES (?, ?, ?, ?, ?)
-            """,
-            (
-                user_id,
-                resolved_username,
-                email.strip().lower(),
-                1 if is_verified else 0,
-                now_iso,
-            ),
-        )
-        self._db.connection.commit()
-        return StoredUserRecord(
+        self, user_id: str, email: str, username: str, password_hash: str
+    ) -> StoredUserRecord | None:
+        """Creates the account, or returns None if the email or username was just taken."""
+        record = StoredUserRecord(
             id=user_id,
-            email=email.strip().lower(),
-            full_name=full_name.strip(),
-            organization=organization.strip() or "Independent Researcher",
-            role=role,
+            email=email,
+            username=username,
             password_hash=password_hash,
-            created_at=now_iso,
-            username=resolved_username,
-            is_verified=is_verified,
+            created_at=datetime.now(UTC).isoformat(),
         )
+        try:
+            self._db.connection.execute(
+                "INSERT INTO users (id, email, username, password_hash, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (user_id, email, username, password_hash, record.created_at),
+            )
+        except sqlite3.IntegrityError:
+            self._db.connection.rollback()
+            return None
+        self._db.connection.commit()
+        return record
 
-    def store_verification_code(
-        self, email: str, code: str, expires_at: str
-    ) -> None:
-        now_iso = datetime.now(UTC).isoformat()
-        cursor = self._db.connection.cursor()
-        cursor.execute(
-            """
-            INSERT OR REPLACE INTO email_verification_codes (
-                email, code, created_at, expires_at
-            ) VALUES (?, ?, ?, ?)
-            """,
-            (email.strip().lower(), code.strip(), now_iso, expires_at),
+    def update_password_hash(self, user_id: str, password_hash: str) -> None:
+        self._db.connection.execute(
+            "UPDATE users SET password_hash = ? WHERE id = ?", (password_hash, user_id)
         )
         self._db.connection.commit()
 
-    def get_verification_code(self, email: str) -> tuple[str, str] | None:
-        cursor = self._db.connection.cursor()
-        cursor.execute(
-            """
-            SELECT code, expires_at FROM email_verification_codes
-            WHERE LOWER(email) = LOWER(?)
-            LIMIT 1
-            """,
-            (email.strip(),),
+    def create_session(
+        self, session_id: str, user_id: str, refresh_jti: str, expires_at: int
+    ) -> None:
+        now = int(time.time())
+        conn = self._db.connection
+        conn.execute("DELETE FROM auth_sessions WHERE expires_at < ?", (now,))
+        conn.execute(
+            "INSERT INTO auth_sessions (id, user_id, refresh_jti, rotated_at, expires_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (session_id, user_id, refresh_jti, now, expires_at),
         )
-        row = cursor.fetchone()
-        if not row:
-            return None
-        return str(row["code"]), str(row["expires_at"])
+        conn.commit()
 
-    def mark_email_verified(self, email: str) -> None:
-        clean = email.strip().lower()
-        cursor = self._db.connection.cursor()
-        cursor.execute(
-            "UPDATE user_profiles SET is_verified = 1 WHERE LOWER(email) = ?",
-            (clean,),
+    def get_session(self, session_id: str) -> StoredSessionRecord | None:
+        row = self._db.connection.execute(
+            "SELECT * FROM auth_sessions WHERE id = ?", (session_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        return StoredSessionRecord(**{**dict(row), "revoked": bool(row["revoked"])})
+
+    def rotate_session(
+        self, session_id: str, old_jti: str, new_jti: str, expires_at: int
+    ) -> bool:
+        """Swaps the refresh token id; False when another request already swapped it."""
+        cursor = self._db.connection.execute(
+            "UPDATE auth_sessions SET previous_refresh_jti = refresh_jti, refresh_jti = ?, "
+            "rotated_at = ?, expires_at = ? WHERE id = ? AND refresh_jti = ? AND revoked = 0",
+            (new_jti, int(time.time()), expires_at, session_id, old_jti),
         )
-        cursor.execute(
-            "DELETE FROM email_verification_codes WHERE LOWER(email) = ?",
-            (clean,),
+        self._db.connection.commit()
+        return cursor.rowcount == 1
+
+    def revoke_session(self, session_id: str) -> None:
+        self._db.connection.execute(
+            "UPDATE auth_sessions SET revoked = 1 WHERE id = ?", (session_id,)
         )
         self._db.connection.commit()
 

@@ -9,19 +9,18 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes.analysis_routes import router as analysis_router
 from app.api.routes.auth_routes import router as auth_router
-from app.api.routes.cluster_routes import router as cluster_router
 from app.api.routes.collector_routes import router as collector_router
-from app.api.routes.dashboard_routes import router as dashboard_router
 from app.api.routes.export_routes import router as export_router
+from app.api.routes.group_routes import router as group_router
 from app.api.routes.health_routes import router as health_router
 from app.api.routes.health_routes import v1_system_router
-from app.api.routes.narrative_routes import router as narrative_router
-from app.api.routes.scoring_routes import scoring_router
 from app.api.routes.search_routes import router as search_router
 from app.api.routes.watchlist_routes import router as watchlist_router
 from app.core.config import get_settings
+from app.core.dependencies import build_analysis_service, get_analysis_runner
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging, get_logger
+from app.db.database import get_database_manager
 
 
 @asynccontextmanager
@@ -30,7 +29,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger = get_logger("startup")
     if not settings.telegram_api_id or not settings.telegram_api_hash:
         logger.warning(
-            "Telegram MTProto credentials not configured in .env. Live collector will fall back to simulated adapter until configured."
+            "Telegram MTProto credentials not configured in .env. Channels cannot be added until they are."
         )
     else:
         session_file = Path(settings.telegram_session_path).resolve().with_suffix(".session")
@@ -41,6 +40,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             )
         else:
             logger.info("Telegram MTProto session file found at %s. Collector initialized.", session_file)
+    # After an update or with a newly trained model, results are computed again on their own.
+    if build_analysis_service(get_database_manager()).is_outdated():
+        get_analysis_runner().request()
     yield
 
 
@@ -72,11 +74,8 @@ def create_app() -> FastAPI:
     application.include_router(watchlist_router)
     application.include_router(collector_router)
     application.include_router(analysis_router)
-    application.include_router(cluster_router)
-    application.include_router(narrative_router)
-    application.include_router(scoring_router)
+    application.include_router(group_router)
     application.include_router(search_router)
-    application.include_router(dashboard_router)
     application.include_router(export_router)
 
     return application

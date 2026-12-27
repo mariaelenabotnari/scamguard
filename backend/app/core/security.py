@@ -1,190 +1,180 @@
-"""Password hashing, strength rules, JWT token signing, and login rate limiting."""
+"""Password hashing, account input rules, JWT signing, and login rate limiting."""
 
 import base64
 import hashlib
 import hmac
-import json
+import re
 import secrets
 import time
+from collections.abc import Callable
 from typing import Literal
 
+import jwt
+from email_validator import EmailNotValidError, validate_email
+
 from app.core.errors import AppError
-from app.dtos.auth_dto import UserRole
 
 TokenType = Literal["access", "refresh"]
 
+USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_]{3,30}$")
+MIN_PASSWORD_LENGTH = 8
+MAX_PASSWORD_LENGTH = 128
+MIN_SECRET_BYTES = 32
 
-def validate_password_strength(password: str) -> None:
-    """Enforces password complexity rules for journalist and admin accounts."""
-    stripped = password.strip()
-    if len(stripped) < 8:
-        raise AppError(
-            code="WEAK_PASSWORD",
-            message="Password must be at least 8 characters long.",
-            status_code=422,
-        )
-    has_letter = any(ch.isalpha() for ch in stripped)
-    has_digit = any(ch.isdigit() for ch in stripped)
-    if not (has_letter and has_digit):
-        raise AppError(
-            code="WEAK_PASSWORD",
-            message="Password must contain at least one letter and one digit.",
-            status_code=422,
-        )
+_COMMON_PASSWORDS = frozenset(
+    {
+        "password1", "password12", "password123", "passw0rd", "qwerty123", "qwerty12",
+        "abc12345", "abcd1234", "admin123", "admin1234", "welcome1", "welcome123",
+        "letmein1", "iloveyou1", "1q2w3e4r", "1qaz2wsx", "q1w2e3r4", "parola123",
+        "parola12", "moldova1", "moldova123",
+    }
+)  # fmt: skip
+
+
+def normalise_email(raw: str) -> str | None:
+    """Lower-cased address, or None when it is not a valid email address."""
+    try:
+        return validate_email(raw.strip(), check_deliverability=False).normalized.lower()
+    except EmailNotValidError:
+        return None
+
+
+def password_problem(password: str, username: str = "", email: str = "") -> str | None:
+    """Why this password can't be used, or None when it is fine."""
+    if len(password) < MIN_PASSWORD_LENGTH:
+        return f"Use at least {MIN_PASSWORD_LENGTH} characters."
+    if len(password) > MAX_PASSWORD_LENGTH:
+        return f"Use at most {MAX_PASSWORD_LENGTH} characters."
+    if not (any(ch.isalpha() for ch in password) and any(ch.isdigit() for ch in password)):
+        return "Use at least one letter and one number."
+    lowered = password.lower()
+    if lowered in _COMMON_PASSWORDS:
+        return "This password is too easy to guess."
+    if lowered in (username.strip().lower(), email.strip().lower()):
+        return "Don't use your username or email as the password."
+    return None
 
 
 class PasswordHasher:
-    """Salted cryptographic password hasher with constant-time verification."""
+    """Salted PBKDF2-SHA256 password hasher with constant-time verification."""
 
-    def __init__(self, iterations: int = 120_000) -> None:
+    def __init__(self, iterations: int = 600_000) -> None:
         self._iterations = iterations
+        self._dummy_hash: str | None = None
 
     def hash_password(self, plain_password: str) -> str:
         salt = secrets.token_hex(16)
-        derived = hashlib.pbkdf2_hmac(
-            "sha256",
-            plain_password.encode("utf-8"),
-            salt.encode("utf-8"),
-            self._iterations,
-        )
-        digest_b64 = base64.urlsafe_b64encode(derived).decode("ascii")
-        return f"$argon2id-compat$i={self._iterations}${salt}${digest_b64}"
+        digest = self._derive(plain_password, salt, self._iterations)
+        return f"$pbkdf2-sha256$i={self._iterations}${salt}${digest}"
 
     def verify_password(self, plain_password: str, stored_hash: str) -> bool:
         parts = stored_hash.split("$")
         if len(parts) != 5 or not parts[2].startswith("i="):
             return False
-        iterations = int(parts[2].removeprefix("i="))
-        salt = parts[3]
-        expected_b64 = parts[4]
+        digest = self._derive(plain_password, parts[3], int(parts[2].removeprefix("i=")))
+        return hmac.compare_digest(digest, parts[4])
+
+    def burn_time(self, plain_password: str) -> None:
+        """Does the work of one check, so an unknown account answers as slowly as a known one."""
+        if self._dummy_hash is None:
+            self._dummy_hash = self.hash_password(secrets.token_hex(8))
+        self.verify_password(plain_password, self._dummy_hash)
+
+    def needs_rehash(self, stored_hash: str) -> bool:
+        return not stored_hash.startswith(f"$pbkdf2-sha256$i={self._iterations}$")
+
+    @staticmethod
+    def _derive(plain_password: str, salt: str, iterations: int) -> str:
         derived = hashlib.pbkdf2_hmac(
-            "sha256",
-            plain_password.encode("utf-8"),
-            salt.encode("utf-8"),
-            iterations,
+            "sha256", plain_password.encode("utf-8"), salt.encode("utf-8"), iterations
         )
-        actual_b64 = base64.urlsafe_b64encode(derived).decode("ascii")
-        return hmac.compare_digest(actual_b64, expected_b64)
+        return base64.urlsafe_b64encode(derived).decode("ascii")
 
 
 class TokenManager:
-    """Signs, verifies, and revokes HMAC-SHA256 JWT access and refresh tokens."""
+    """Signs and verifies HS256 JWTs. Whether a session is still open is AuthService's job."""
 
-    def __init__(self, secret_key: str = "scamguard-dev-secret-key-2026") -> None:
-        self._secret = secret_key.encode("utf-8")
-        self._revoked_jtis: set[str] = set()
+    ISSUER = "scamguard"
+
+    def __init__(self, secret_key: str) -> None:
+        if len(secret_key.encode("utf-8")) < MIN_SECRET_BYTES:
+            raise ValueError(f"The token signing key needs at least {MIN_SECRET_BYTES} bytes.")
+        self._secret = secret_key
 
     def create_token(
         self,
         user_id: str,
-        role: UserRole,
-        token_type: TokenType = "access",
-        ttl_seconds: int = 3600,
+        session_id: str,
+        token_type: TokenType,
+        ttl_seconds: int,
+        jti: str | None = None,
     ) -> str:
-        header = {"alg": "HS256", "typ": "JWT"}
-        payload = {
-            "sub": user_id,
-            "role": role,
-            "type": token_type,
-            "jti": secrets.token_hex(12),
-            "exp": int(time.time()) + ttl_seconds,
-        }
-        header_b64 = self._b64_encode(json.dumps(header).encode("utf-8"))
-        payload_b64 = self._b64_encode(json.dumps(payload).encode("utf-8"))
-        signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
-        signature = hmac.new(self._secret, signing_input, hashlib.sha256).digest()
-        sig_b64 = self._b64_encode(signature)
-        return f"{header_b64}.{payload_b64}.{sig_b64}"
+        now = int(time.time())
+        return jwt.encode(
+            {
+                "iss": self.ISSUER,
+                "sub": user_id,
+                "sid": session_id,
+                "type": token_type,
+                "jti": jti or secrets.token_hex(12),
+                "iat": now,
+                "exp": now + ttl_seconds,
+            },
+            self._secret,
+            algorithm="HS256",
+        )
 
-    def verify_token(self, token: str, expected_type: TokenType = "access") -> dict[str, object]:
-        parts = token.split(".")
-        if len(parts) != 3:
-            raise AppError(
-                code="INVALID_TOKEN",
-                message="Malformed authentication token.",
-                status_code=401,
+    def verify_token(self, token: str, expected_type: TokenType = "access") -> dict[str, str]:
+        try:
+            claims = jwt.decode(
+                token,
+                self._secret,
+                algorithms=["HS256"],
+                issuer=self.ISSUER,
+                options={"require": ["exp", "iat", "iss", "sub", "sid", "jti", "type"]},
             )
-        header_b64, payload_b64, sig_b64 = parts
-        signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
-        expected_sig = hmac.new(self._secret, signing_input, hashlib.sha256).digest()
-        if not hmac.compare_digest(self._b64_encode(expected_sig), sig_b64):
-            raise AppError(
-                code="INVALID_TOKEN",
-                message="Invalid token signature.",
-                status_code=401,
-            )
-
-        payload_raw = self._b64_decode(payload_b64)
-        payload: dict[str, object] = json.loads(payload_raw.decode("utf-8"))
-
-        exp = int(str(payload.get("exp", 0)))
-        if exp < int(time.time()):
-            raise AppError(
-                code="TOKEN_EXPIRED",
-                message="Authentication token has expired.",
-                status_code=401,
-            )
-
-        if payload.get("type") != expected_type:
-            raise AppError(
-                code="INVALID_TOKEN_TYPE",
-                message=f"Expected {expected_type} token.",
-                status_code=401,
-            )
-
-        jti = str(payload.get("jti", ""))
-        if jti in self._revoked_jtis:
-            raise AppError(
-                code="TOKEN_REVOKED",
-                message="Token has been logged out.",
-                status_code=401,
-            )
-
-        return payload
-
-    def revoke_token(self, token: str) -> None:
-        parts = token.split(".")
-        if len(parts) == 3:
-            try:
-                payload_raw = self._b64_decode(parts[1])
-                payload: dict[str, object] = json.loads(payload_raw.decode("utf-8"))
-                jti = str(payload.get("jti", ""))
-                if jti:
-                    self._revoked_jtis.add(jti)
-            except Exception:
-                return
-
-    @staticmethod
-    def _b64_encode(data: bytes) -> str:
-        return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
-
-    @staticmethod
-    def _b64_decode(data: str) -> bytes:
-        padding = "=" * (-len(data) % 4)
-        return base64.urlsafe_b64decode(data + padding)
+        except jwt.ExpiredSignatureError as exc:
+            raise AppError("TOKEN_EXPIRED", "Your session has expired.", 401) from exc
+        except jwt.InvalidTokenError as exc:
+            raise AppError("INVALID_TOKEN", "Invalid authentication token.", 401) from exc
+        if claims["type"] != expected_type:
+            raise AppError("INVALID_TOKEN", "Invalid authentication token.", 401)
+        return {key: str(claims[key]) for key in ("sub", "sid", "jti", "type")}
 
 
 class LoginRateLimiter:
-    """In-memory sliding counter protecting login against brute-force attempts."""
+    """Blocks an identifier after too many failed logins inside a sliding time window."""
 
-    def __init__(self, max_attempts: int = 5) -> None:
+    def __init__(
+        self,
+        max_attempts: int = 5,
+        window_seconds: int = 15 * 60,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._max_attempts = max_attempts
-        self._failures: dict[str, int] = {}
+        self._window = window_seconds
+        self._clock = clock
+        self._failures: dict[str, list[float]] = {}
+
+    def _recent(self, key: str) -> list[float]:
+        cutoff = self._clock() - self._window
+        return [t for t in self._failures.get(key, []) if t > cutoff]
 
     def check_allowed(self, key: str) -> None:
-        normalized = key.strip().lower()
-        if self._failures.get(normalized, 0) >= self._max_attempts:
+        recent = self._recent(key)
+        if len(recent) >= self._max_attempts:
+            wait_seconds = max(1, int(recent[0] + self._window - self._clock()))
             raise AppError(
                 code="RATE_LIMITED",
-                message="Too many failed login attempts. Please wait before retrying.",
+                message=f"Too many failed attempts. Try again in {(wait_seconds + 59) // 60} min.",
                 status_code=429,
-                details={"max_attempts": self._max_attempts},
+                details={"retryAfterSeconds": wait_seconds},
             )
 
     def record_failure(self, key: str) -> None:
-        normalized = key.strip().lower()
-        self._failures[normalized] = self._failures.get(normalized, 0) + 1
+        if len(self._failures) > 10_000:  # keep made-up identifiers from filling memory
+            self._failures = {k: r for k in self._failures if (r := self._recent(k))}
+        self._failures[key] = [*self._recent(key), self._clock()]
 
     def reset(self, key: str) -> None:
-        normalized = key.strip().lower()
-        self._failures.pop(normalized, None)
+        self._failures.pop(key, None)

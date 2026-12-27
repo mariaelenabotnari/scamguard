@@ -1,9 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { AppRoutes } from '../../../app/router';
+import { signInForTest } from '../../../test/session';
 
 describe('StyleguidePage (/styleguide)', () => {
+  beforeEach(signInForTest);
+
   it('renders all design system primitives and opens evidence modal', () => {
     render(
       <MemoryRouter initialEntries={['/styleguide']}>
@@ -11,9 +14,7 @@ describe('StyleguidePage (/styleguide)', () => {
       </MemoryRouter>,
     );
 
-    expect(
-      screen.getByRole('heading', { name: /scamguard design system/i }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /scamguard design system/i })).toBeInTheDocument();
 
     // Buttons & Badges
     expect(screen.getByRole('button', { name: /add channel/i })).toBeInTheDocument();
@@ -42,4 +43,3 @@ describe('StyleguidePage (/styleguide)', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
-

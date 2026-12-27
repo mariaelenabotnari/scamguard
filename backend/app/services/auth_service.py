@@ -1,56 +1,40 @@
-"""Authentication and Role-Based Access Control (RBAC) service."""
+"""Accounts (email, username, password) and JWT login sessions."""
 
-import re
 import secrets
-from datetime import UTC, datetime, timedelta
+import time
 from typing import Protocol
 
 from app.core.errors import AppError
 from app.core.security import (
+    USERNAME_PATTERN,
     LoginRateLimiter,
     PasswordHasher,
     TokenManager,
-    validate_password_strength,
+    normalise_email,
+    password_problem,
 )
-from app.dtos.auth_dto import (
-    AuthSessionDto,
-    AuthUserDto,
-    LoginInputDto,
-    RegisterInputDto,
-    UserRole,
-    VerificationResponseDto,
-    VerifyEmailInputDto,
+from app.dtos.auth_dto import AuthSessionDto, AuthUserDto, LoginInputDto, RegisterInputDto
+from app.repositories.user_repository import (
+    IUserRepository,
+    StoredSessionRecord,
+    StoredUserRecord,
 )
-from app.repositories.user_repository import IUserRepository, StoredUserRecord
-from app.services.email_service import EmailService
 
-
-def _account_age_days(created_at: str) -> int:
-    """Whole days since the account was created (0 if the stored date is unreadable)."""
-    try:
-        created = datetime.fromisoformat(created_at.strip().replace("Z", "+00:00"))
-    except ValueError:
-        return 0
-    if created.tzinfo is None:
-        created = created.replace(tzinfo=UTC)
-    return max(0, (datetime.now(UTC) - created).days)
+# Two browser tabs can refresh at the same moment; the loser may still use the token that was
+# replaced this many seconds ago. Later reuse means the token leaked, and ends the session.
+REFRESH_REUSE_GRACE_SECONDS = 30
 
 
 class IAuthService(Protocol):
-    def register(self, payload: RegisterInputDto) -> VerificationResponseDto: ...
-    def verify_email(self, payload: VerifyEmailInputDto) -> AuthSessionDto: ...
-    def resend_verification_code(self, email: str) -> VerificationResponseDto: ...
+    def register(self, payload: RegisterInputDto) -> AuthSessionDto: ...
     def login(self, payload: LoginInputDto) -> AuthSessionDto: ...
     def refresh(self, refresh_token: str) -> AuthSessionDto: ...
-    def logout(self, token: str) -> None: ...
-    def get_current_user(self, access_token: str) -> AuthUserDto: ...
-    def require_roles(
-        self, access_token: str | None, allowed_roles: tuple[UserRole, ...]
-    ) -> AuthUserDto: ...
+    def logout(self, access_token: str | None) -> None: ...
+    def require_user(self, access_token: str | None) -> AuthUserDto: ...
 
 
 class AuthService:
-    """Implements registration, email verification, login rate limiting, and RBAC enforcement."""
+    """Registers accounts, checks passwords, and issues, rotates and revokes JWT sessions."""
 
     def __init__(
         self,
@@ -58,267 +42,149 @@ class AuthService:
         hasher: PasswordHasher,
         token_manager: TokenManager,
         rate_limiter: LoginRateLimiter,
-        email_service: EmailService | None = None,
+        access_ttl_seconds: int = 30 * 60,
+        refresh_ttl_seconds: int = 7 * 86_400,
     ) -> None:
-        self._user_repo = user_repo
+        self._users = user_repo
         self._hasher = hasher
-        self._token_manager = token_manager
+        self._tokens = token_manager
         self._rate_limiter = rate_limiter
-        self._email_service = email_service or EmailService()
+        self._access_ttl = access_ttl_seconds
+        self._refresh_ttl = refresh_ttl_seconds
 
-    def register(self, payload: RegisterInputDto) -> VerificationResponseDto:
-        clean_email = payload.email.strip().lower()
-        if "@" not in clean_email or "." not in clean_email.split("@")[-1]:
+    def register(self, payload: RegisterInputDto) -> AuthSessionDto:
+        email = normalise_email(payload.email)
+        username = payload.username.strip()
+
+        invalid: dict[str, object] = {}
+        if email is None:
+            invalid["email"] = "Enter a valid email address."
+        if not USERNAME_PATTERN.fullmatch(username):
+            invalid["username"] = "Use 3–30 letters, numbers or underscores."
+        problem = password_problem(payload.password, username, email or "")
+        if problem:
+            invalid["password"] = problem
+        if email is None or invalid:
             raise AppError(
-                code="INVALID_EMAIL",
-                message="Enter a valid work or newsroom email address.",
-                status_code=422,
+                "INVALID_REGISTRATION", "Check the highlighted fields.", 422, {"fields": invalid}
             )
 
-        raw_username = payload.username.strip() if payload.username else clean_email.split("@")[0]
-        if not re.match(r"^[a-zA-Z0-9_]{3,30}$", raw_username):
-            raise AppError(
-                code="INVALID_USERNAME",
-                message="Username must be 3-30 characters (letters, numbers, underscores).",
-                status_code=422,
-            )
-
-        full_name = (payload.full_name or "").strip() or raw_username
-        validate_password_strength(payload.password)
-
-        existing_email = self._user_repo.get_by_email(clean_email)
-        if existing_email is not None:
-            if not existing_email.is_verified:
-                code = f"{secrets.randbelow(900000) + 100000:06d}"
-                expires_at = (datetime.now(UTC) + timedelta(minutes=15)).isoformat()
-                self._user_repo.store_verification_code(clean_email, code, expires_at)
-                self._email_service.send_verification_email(clean_email, code)
-                return VerificationResponseDto(
-                    message="Verification code sent to your email.",
-                    email=clean_email,
-                    code=code,
-                    requiresVerification=True,
-                )
-            raise AppError(
-                code="EMAIL_ALREADY_REGISTERED",
-                message=f"An account with email {clean_email} already exists.",
-                status_code=409,
-            )
-
-        existing_user = self._user_repo.get_by_username(raw_username)
-        if existing_user is not None:
-            raise AppError(
-                code="USERNAME_ALREADY_TAKEN",
-                message=f"Username '{raw_username}' is already in use.",
-                status_code=409,
-            )
-
-        user_id = f"usr-{secrets.token_hex(6)}"
-        password_hash = self._hasher.hash_password(payload.password)
-        self._user_repo.create_user(
-            user_id=user_id,
-            email=clean_email,
-            full_name=full_name,
-            organization=payload.organization or "Independent Researcher",
-            role="journalist",
-            password_hash=password_hash,
-            username=raw_username,
-            is_verified=False,
+        self._raise_if_taken(email, username)
+        user = self._users.create_user(
+            user_id=f"usr-{secrets.token_hex(8)}",
+            email=email,
+            username=username,
+            password_hash=self._hasher.hash_password(payload.password),
         )
+        if user is None:  # somebody else took it between the check and the insert
+            self._raise_if_taken(email, username)
+            raise AppError("ACCOUNT_EXISTS", "This account already exists.", 409)
+        return self._start_session(user)
 
-        code = f"{secrets.randbelow(900000) + 100000:06d}"
-        expires_at = (datetime.now(UTC) + timedelta(minutes=15)).isoformat()
-        self._user_repo.store_verification_code(clean_email, code, expires_at)
-        self._email_service.send_verification_email(clean_email, code)
-
-        return VerificationResponseDto(
-            message="Verification code sent to your email.",
-            email=clean_email,
-            code=code,
-            requiresVerification=True,
-        )
-
-    def verify_email(self, payload: VerifyEmailInputDto) -> AuthSessionDto:
-        clean_email = payload.email.strip().lower()
-        code_input = payload.code.strip()
-        record = self._user_repo.get_verification_code(clean_email)
-        if not record:
-            stored = self._user_repo.get_by_email(clean_email)
-            if stored and stored.is_verified:
-                return self._build_session(stored, account_age_days=0)
+    def _raise_if_taken(self, email: str, username: str) -> None:
+        taken: dict[str, object] = {}
+        if self._users.get_by_email(email):
+            taken["email"] = "This email already has an account."
+        if self._users.get_by_username(username):
+            taken["username"] = "This username is taken."
+        if taken:
             raise AppError(
-                code="INVALID_VERIFICATION_CODE",
-                message="No pending verification code found for this email. Please request a new code.",
-                status_code=400,
+                "ACCOUNT_EXISTS", " ".join(str(v) for v in taken.values()), 409, {"fields": taken}
             )
-
-        expected_code, expires_at_iso = record
-        if expected_code != code_input:
-            raise AppError(
-                code="INVALID_VERIFICATION_CODE",
-                message="Incorrect verification code. Please check your email or enter the code provided on screen.",
-                status_code=400,
-            )
-
-        expires_at = datetime.fromisoformat(expires_at_iso)
-        if datetime.now(UTC) > expires_at:
-            raise AppError(
-                code="VERIFICATION_CODE_EXPIRED",
-                message="Verification code has expired. Please request a new code.",
-                status_code=400,
-            )
-
-        self._user_repo.mark_email_verified(clean_email)
-        stored = self._user_repo.get_by_email(clean_email)
-        if not stored:
-            raise AppError(
-                code="USER_NOT_FOUND",
-                message="User account not found.",
-                status_code=404,
-            )
-        return self._build_session(stored, account_age_days=0)
-
-    def resend_verification_code(self, email: str) -> VerificationResponseDto:
-        clean_email = email.strip().lower()
-        stored = self._user_repo.get_by_email(clean_email)
-        if not stored:
-            raise AppError(
-                code="USER_NOT_FOUND",
-                message=f"No account found with email {clean_email}.",
-                status_code=404,
-            )
-        if stored.is_verified:
-            return VerificationResponseDto(
-                message="Account email is already verified.",
-                email=clean_email,
-                code=None,
-                requiresVerification=False,
-            )
-
-        code = f"{secrets.randbelow(900000) + 100000:06d}"
-        expires_at = (datetime.now(UTC) + timedelta(minutes=15)).isoformat()
-        self._user_repo.store_verification_code(clean_email, code, expires_at)
-        self._email_service.send_verification_email(clean_email, code)
-        return VerificationResponseDto(
-            message="New verification code sent.",
-            email=clean_email,
-            code=code,
-            requiresVerification=True,
-        )
 
     def login(self, payload: LoginInputDto) -> AuthSessionDto:
-        raw_identifier = (
-            payload.email
-            or payload.username
-            or payload.login
-            or ""
-        ).strip()
-        if not raw_identifier:
-            raise AppError(
-                code="INVALID_CREDENTIALS",
-                message="Email or username is required.",
-                status_code=422,
-            )
-        rate_key = raw_identifier.lower()
+        identifier = payload.identifier.strip().lower()
+        # Usernames can't contain "@", so one field safely covers both.
+        user = (
+            self._users.get_by_email(identifier)
+            if "@" in identifier
+            else self._users.get_by_username(identifier)
+        )
+        # Count by account, so switching between email and username doesn't give extra tries.
+        rate_key = user.id if user else identifier
         self._rate_limiter.check_allowed(rate_key)
 
-        stored = self._user_repo.get_by_identifier(raw_identifier)
-        if stored is None or not self._hasher.verify_password(
-            payload.password, stored.password_hash
-        ):
+        if user is None:
+            self._hasher.burn_time(payload.password)
+        if user is None or not self._hasher.verify_password(payload.password, user.password_hash):
             self._rate_limiter.record_failure(rate_key)
-            raise AppError(
-                code="INVALID_CREDENTIALS",
-                message="Invalid email/username or password.",
-                status_code=401,
-            )
-
-        if not stored.is_verified:
-            raise AppError(
-                code="EMAIL_NOT_VERIFIED",
-                message="Please verify your email address to activate your account.",
-                status_code=403,
-                details={"email": stored.email, "requiresVerification": True},
-            )
+            raise AppError("INVALID_CREDENTIALS", "Wrong email, username or password.", 401)
 
         self._rate_limiter.reset(rate_key)
-        account_age = _account_age_days(stored.created_at)
-        return self._build_session(stored, account_age_days=account_age)
+        if self._hasher.needs_rehash(user.password_hash):
+            self._users.update_password_hash(
+                user.id, self._hasher.hash_password(payload.password)
+            )
+        return self._start_session(user)
 
     def refresh(self, refresh_token: str) -> AuthSessionDto:
-        claims = self._token_manager.verify_token(refresh_token, expected_type="refresh")
-        user_id = str(claims.get("sub", ""))
-        stored = self._user_repo.get_by_id(user_id)
-        if stored is None:
-            raise AppError(
-                code="USER_NOT_FOUND",
-                message="Account associated with refresh token no longer exists.",
-                status_code=401,
-            )
-        self._token_manager.revoke_token(refresh_token)
-        account_age = _account_age_days(stored.created_at)
-        return self._build_session(stored, account_age_days=account_age)
+        claims = self._tokens.verify_token(refresh_token, expected_type="refresh")
+        session = self._open_session(claims["sid"])
+        user = self._session_user(session)
 
-    def logout(self, token: str) -> None:
-        self._token_manager.revoke_token(token)
+        new_jti = secrets.token_hex(12)
+        if claims["jti"] == session.refresh_jti and self._users.rotate_session(
+            session.id, session.refresh_jti, new_jti, int(time.time()) + self._refresh_ttl
+        ):
+            return self._session_dto(user, session.id, new_jti)
 
-    def get_current_user(self, access_token: str) -> AuthUserDto:
-        claims = self._token_manager.verify_token(access_token, expected_type="access")
-        user_id = str(claims.get("sub", ""))
-        stored = self._user_repo.get_by_id(user_id)
-        if stored is None:
-            raise AppError(
-                code="USER_NOT_FOUND",
-                message="Authenticated user was not found.",
-                status_code=401,
-            )
-        account_age = _account_age_days(stored.created_at)
-        return self._to_user_dto(stored, account_age_days=account_age)
+        session = self._open_session(claims["sid"])
+        just_rotated = time.time() - session.rotated_at <= REFRESH_REUSE_GRACE_SECONDS
+        if claims["jti"] == session.previous_refresh_jti and just_rotated:
+            return self._session_dto(user, session.id, session.refresh_jti)
 
-    def require_roles(
-        self, access_token: str | None, allowed_roles: tuple[UserRole, ...]
-    ) -> AuthUserDto:
+        self._users.revoke_session(session.id)
+        raise AppError("SESSION_REVOKED", "Please log in again.", 401)
+
+    def logout(self, access_token: str | None) -> None:
         if not access_token:
-            raise AppError(
-                code="UNAUTHORIZED",
-                message="Authentication token is required.",
-                status_code=401,
-            )
-        user = self.get_current_user(access_token)
-        if user.role not in allowed_roles:
-            raise AppError(
-                code="FORBIDDEN",
-                message=f"Role '{user.role}' is not permitted to access this resource.",
-                status_code=403,
-                details={"required_roles": list(allowed_roles)},
-            )
+            return
+        try:
+            claims = self._tokens.verify_token(access_token, expected_type="access")
+        except AppError:
+            return
+        self._users.revoke_session(claims["sid"])
+
+    def require_user(self, access_token: str | None) -> AuthUserDto:
+        if not access_token:
+            raise AppError("UNAUTHORIZED", "Please log in.", 401)
+        claims = self._tokens.verify_token(access_token, expected_type="access")
+        return self._to_user_dto(self._session_user(self._open_session(claims["sid"])))
+
+    def _open_session(self, session_id: str) -> StoredSessionRecord:
+        session = self._users.get_session(session_id)
+        if session is None or session.revoked or session.expires_at < time.time():
+            raise AppError("SESSION_REVOKED", "Please log in again.", 401)
+        return session
+
+    def _session_user(self, session: StoredSessionRecord) -> StoredUserRecord:
+        user = self._users.get_by_id(session.user_id)
+        if user is None:
+            raise AppError("SESSION_REVOKED", "This account no longer exists.", 401)
         return user
 
-    def _build_session(self, stored: StoredUserRecord, account_age_days: int) -> AuthSessionDto:
-        access_token = self._token_manager.create_token(
-            user_id=stored.id, role=stored.role, token_type="access", ttl_seconds=3600
+    def _start_session(self, user: StoredUserRecord) -> AuthSessionDto:
+        session_id, jti = secrets.token_hex(12), secrets.token_hex(12)
+        self._users.create_session(
+            session_id, user.id, jti, int(time.time()) + self._refresh_ttl
         )
-        refresh_token = self._token_manager.create_token(
-            user_id=stored.id,
-            role=stored.role,
-            token_type="refresh",
-            ttl_seconds=86400 * 7,
-        )
+        return self._session_dto(user, session_id, jti)
+
+    def _session_dto(
+        self, user: StoredUserRecord, session_id: str, refresh_jti: str
+    ) -> AuthSessionDto:
         return AuthSessionDto(
-            accessToken=access_token,
-            refreshToken=refresh_token,
-            user=self._to_user_dto(stored, account_age_days=account_age_days),
+            accessToken=self._tokens.create_token(
+                user.id, session_id, "access", self._access_ttl
+            ),
+            refreshToken=self._tokens.create_token(
+                user.id, session_id, "refresh", self._refresh_ttl, jti=refresh_jti
+            ),
+            user=self._to_user_dto(user),
         )
 
     @staticmethod
-    def _to_user_dto(stored: StoredUserRecord, account_age_days: int) -> AuthUserDto:
+    def _to_user_dto(user: StoredUserRecord) -> AuthUserDto:
         return AuthUserDto(
-            id=stored.id,
-            email=stored.email,
-            username=stored.username,
-            fullName=stored.full_name,
-            organization=stored.organization,
-            role=stored.role,
-            isVerified=stored.is_verified,
-            accountAgeDays=account_age_days,
+            id=user.id, email=user.email, username=user.username, createdAt=user.created_at
         )

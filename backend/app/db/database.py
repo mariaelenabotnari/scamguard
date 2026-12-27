@@ -28,6 +28,14 @@ class DatabaseManager:
         self._sqlite_path = sqlite_path
         self._conn = sqlite3.connect(sqlite_path, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        if sqlite_path != ":memory:":
+            # The analysis writes from its own connection while requests are being answered.
+            self._conn.execute("PRAGMA journal_mode = WAL")
+            self._conn.execute("PRAGMA busy_timeout = 15000")
+
+    @property
+    def sqlite_path(self) -> str:
+        return self._sqlite_path
 
     @property
     def connection(self) -> sqlite3.Connection:

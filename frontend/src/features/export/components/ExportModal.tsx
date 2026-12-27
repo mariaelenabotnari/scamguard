@@ -1,54 +1,24 @@
-import { useEffect, useState } from 'react';
-import { Badge, Button, Icon, Modal, Select } from '../../../components/ui';
-import type {
-  ExportFormat,
-  ExportQuotaDto,
-  ExportReceiptDto,
-  ExportScope,
-} from '../../../dtos/export.dto';
-import { exportService, type IExportService } from '../../../services/export.service';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { Button, Modal, Select } from '../../../components/ui';
+import type { ExportFormat, ExportScope } from '../../../dtos/export.dto';
+import { errorText } from '../../../lib/errors';
+import { exportService } from '../../../services/export.service';
 
-export interface ExportModalProps {
-  defaultEntity?: ExportScope;
-  service?: IExportService;
-}
-
-export function ExportModal({ defaultEntity = 'clusters', service = exportService }: ExportModalProps) {
+export function ExportModal({ defaultScope }: { defaultScope: ExportScope }) {
+  const client = useQueryClient();
   const [isOpen, setIsOpen] = useState(false);
-  const [scope, setScope] = useState<ExportScope>(defaultEntity);
+  const [scope, setScope] = useState<ExportScope>(defaultScope);
   const [format, setFormat] = useState<ExportFormat>('csv');
-  const [quota, setQuota] = useState<ExportQuotaDto | null>(null);
-  const [result, setResult] = useState<ExportReceiptDto | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [isExporting, setIsExporting] = useState(false);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    let isMounted = true;
-    service.getQuota().then((q) => {
-      if (isMounted) setQuota(q);
-    });
-    return () => {
-      isMounted = false;
-    };
-  }, [isOpen, service]);
-
-  const handleExport = async () => {
-    setIsExporting(true);
-    setError(null);
-    try {
-      const exportResult = await service.triggerExport(scope, format);
-      const updatedQuota = await service.getQuota();
-      setResult(exportResult);
-      setQuota(updatedQuota);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to generate export.');
-    } finally {
-      setIsExporting(false);
-    }
-  };
-
-  const isNewAccount = quota?.accountTier === 'new_account';
+  const quota = useQuery({
+    queryKey: ['export-quota'],
+    queryFn: exportService.quota,
+    enabled: isOpen,
+  });
+  const download = useMutation({
+    mutationFn: () => exportService.download(scope, format),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ['export-quota'] }),
+  });
 
   return (
     <>
@@ -57,107 +27,63 @@ export function ExportModal({ defaultEntity = 'clusters', service = exportServic
         size="sm"
         leftIcon="download"
         onClick={() => {
-          setResult(null);
-          setError(null);
+          download.reset();
           setIsOpen(true);
         }}
       >
-        Export Data
+        Export
       </Button>
-
       <Modal
         isOpen={isOpen}
         onClose={() => setIsOpen(false)}
-        title="Export Coordination Dataset"
-        subtitle="Download cluster and channel intelligence in CSV or JSON format"
+        title="Export"
         footer={
-          <>
-            <Button variant="ghost" size="sm" onClick={() => setIsOpen(false)}>
-              Close
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              leftIcon="download"
-              isLoading={isExporting}
-              onClick={() => void handleExport()}
-            >
-              Generate {format.toUpperCase()} Export
-            </Button>
-          </>
+          <Button
+            size="sm"
+            leftIcon="download"
+            isLoading={download.isPending}
+            onClick={() => download.mutate()}
+          >
+            Download
+          </Button>
         }
       >
         <div className="space-y-4">
-          {quota ? (
-            <div className="rounded-xl border border-brand-200 bg-brand-50/70 p-3.5 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-bold text-ink-primary">
-                  <Icon name="shield-halved" className="mr-1.5 text-brand-500" />
-                  Account Export Quota
-                </span>
-                <Badge variant={isNewAccount ? 'medium' : 'success'}>
-                  {isNewAccount ? 'New Account Cap (<7d)' : 'Verified Researcher'}
-                </Badge>
-              </div>
-              <p className="mt-1.5 text-ink-secondary">
-                Max rows per export:{' '}
-                <strong className="font-bold text-ink-primary">{quota.maxRowsPerExport} rows</strong>{' '}
-                • Daily exports remaining:{' '}
-                <strong className="font-bold text-ink-primary">
-                  {Math.max(0, quota.dailyExportsLimit - quota.dailyExportsUsed)} /{' '}
-                  {quota.dailyExportsLimit}
-                </strong>
-              </p>
-            </div>
-          ) : null}
-
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Select
-              label="Dataset Entity"
+              label="What"
               value={scope}
               onChange={(e) => setScope(e.target.value as ExportScope)}
               options={[
-                { value: 'clusters', label: 'Coordinated Clusters' },
-                { value: 'channels', label: 'Monitored Channels & Risk Scores' },
+                { value: 'groups', label: 'Shared messages' },
+                { value: 'channels', label: 'Channels and risk scores' },
               ]}
             />
             <Select
-              label="Output Format"
+              label="File type"
               value={format}
               onChange={(e) => setFormat(e.target.value as ExportFormat)}
               options={[
-                { value: 'csv', label: 'CSV (Spreadsheet)' },
-                { value: 'json', label: 'JSON (Structured + Explanations)' },
+                { value: 'csv', label: 'CSV (Excel)' },
+                { value: 'json', label: 'JSON' },
               ]}
             />
           </div>
-
-          {error ? (
-            <div
-              role="alert"
-              className="rounded-xl border border-status-danger/30 bg-status-dangerBg p-3 text-xs font-semibold text-status-dangerText"
-            >
-              <Icon name="triangle-exclamation" className="mr-1.5" />
-              {error}
-            </div>
+          {quota.data ? (
+            <p className="text-xs text-ink-muted">
+              {quota.data.dailyExportsLimit - quota.data.dailyExportsUsed} of{' '}
+              {quota.data.dailyExportsLimit} exports left today.
+            </p>
           ) : null}
-
-          {result ? (
-            <div
-              aria-label="Export confirmation receipt"
-              className="rounded-xl border border-status-successBg bg-status-successBg p-3.5 text-xs text-ink-primary"
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-status-successText">
-                  <Icon name="circle-check" className="mr-1.5" />
-                  Export Ready: {result.fileName}
-                </span>
-                <Badge variant="neutral">{result.rowsExported} rows</Badge>
-              </div>
-              <p className="mt-1 text-[11px] text-ink-muted">
-                Generated at {result.generatedAt} ({result.format.toUpperCase()} • {result.scope})
-              </p>
-            </div>
+          {download.isError ? (
+            <p role="alert" className="text-xs font-semibold text-status-dangerText">
+              {errorText(download.error)}
+            </p>
+          ) : null}
+          {download.data ? (
+            <p role="status" className="text-xs font-semibold text-status-successText">
+              Saved as {download.data}
+            </p>
           ) : null}
         </div>
       </Modal>

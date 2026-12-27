@@ -1,45 +1,24 @@
-export type UserRole = 'visitor' | 'journalist' | 'admin';
-
 export interface AuthUserDto {
   id: string;
   email: string;
-  username?: string;
-  fullName: string;
-  organization: string;
-  role: UserRole;
-  isVerified?: boolean;
-  accountAgeDays: number;
+  username: string;
+  createdAt: string;
 }
 
 export interface LoginInputDto {
-  email?: string;
-  username?: string;
-  login?: string;
+  /** Email or username. */
+  identifier: string;
   password: string;
 }
 
 export interface RegisterInputDto {
-  username?: string;
-  fullName: string;
   email: string;
-  organization?: string;
+  username: string;
   password: string;
-}
-
-export interface VerifyEmailInputDto {
-  email: string;
-  code: string;
-}
-
-export interface VerificationResponseDto {
-  message: string;
-  email: string;
-  code?: string;
-  requiresVerification: boolean;
 }
 
 export interface AuthSessionDto {
   accessToken: string;
+  refreshToken: string;
   user: AuthUserDto;
 }
-

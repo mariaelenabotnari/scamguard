@@ -1,298 +1,286 @@
+"""Accounts, password rules, JWT sessions and which routes need a login."""
+
+import importlib.util
+import time
+from pathlib import Path
+
+import jwt
 import pytest
 
-from app.api.routes.auth_routes import (
-    get_me,
-    login_user,
-    logout_user,
-    refresh_user_token,
-    register_user,
-    resend_verification_code,
-    verify_user_email,
-)
+from app.core.config import Settings, resolve_secret_key
 from app.core.errors import AppError
-from app.core.security import LoginRateLimiter, PasswordHasher, TokenManager
-from app.db.database import DatabaseManager
-from app.dtos.auth_dto import (
-    LoginInputDto,
-    RefreshTokenInputDto,
-    RegisterInputDto,
-    SendVerificationCodeInputDto,
-    VerifyEmailInputDto,
+from app.core.security import (
+    LoginRateLimiter,
+    PasswordHasher,
+    TokenManager,
+    normalise_email,
+    password_problem,
 )
-from app.main import create_app
+from app.db.database import MIGRATIONS_DIR, DatabaseManager
+from app.dtos.auth_dto import LoginInputDto
 from app.repositories.user_repository import SqliteUserRepository
-from app.services.auth_service import AuthService
+from tests.support import PASSWORD, TEST_SECRET, ApiHarness, build_auth_service
+
+GOOD = {"email": "maria@example.com", "username": "maria_e", "password": PASSWORD}
 
 
-def _build_services() -> AuthService:
-    db_manager = DatabaseManager(":memory:")
-    hasher = PasswordHasher(iterations=1_000)
-    token_manager = TokenManager(secret_key="test-secret-key")
-    rate_limiter = LoginRateLimiter(max_attempts=5)
-    user_repo = SqliteUserRepository(db_manager=db_manager, hasher=hasher)
-    return AuthService(
-        user_repo=user_repo,
-        hasher=hasher,
-        token_manager=token_manager,
-        rate_limiter=rate_limiter,
+def test_register_logs_in_right_away_with_only_email_username_and_password() -> None:
+    api = ApiHarness()
+    res = api.client.post("/api/v1/auth/register", json=GOOD)
+    assert res.status_code == 201
+    body = res.json()
+    assert set(body["user"]) == {"id", "email", "username", "createdAt"}
+    assert PASSWORD not in res.text and "hash" not in res.text.lower()
+
+    me = api.client.get(
+        "/api/v1/auth/me", headers={"Authorization": f"Bearer {body['accessToken']}"}
     )
+    assert me.status_code == 200
+    assert me.json()["username"] == "maria_e"
 
 
-def test_registration_password_rules_and_duplicate_protection() -> None:
-    auth_service = _build_services()
+@pytest.mark.parametrize(
+    "email",
+    ["", "plain", "a@b", "a@@example.com", "a b@example.com", "a@example..com", "@example.com"],
+)
+def test_bad_email_format_is_rejected(email: str) -> None:
+    assert normalise_email(email) is None
+    res = ApiHarness().client.post("/api/v1/auth/register", json={**GOOD, "email": email})
+    assert res.status_code == 422
+    assert set(res.json()["error"]["details"]["fields"]) == {"email"}
 
-    # Reject weak password without digits
-    with pytest.raises(AppError) as exc_weak:
-        register_user(
-            payload=RegisterInputDto(
-                username="testresearcher",
-                fullName="Test Researcher",
-                email="researcher@news.md",
-                organization="News MD",
-                password="onlyletters",
-            ),
-            auth_service=auth_service,
-        )
-    assert exc_weak.value.status_code == 422
-    assert exc_weak.value.code == "WEAK_PASSWORD"
 
-    # Valid registration sends verification code
-    reg_response = register_user(
-        payload=RegisterInputDto(
-            username="maria_r",
-            fullName="Maria Researcher",
-            email="maria@news.md",
-            organization="News MD",
-            password="securePassword2026",
-        ),
-        auth_service=auth_service,
+@pytest.mark.parametrize("username", ["", "ab", "a" * 31, "has space", "dot.name", "a@b", "имя_ру"])
+def test_bad_username_format_is_rejected(username: str) -> None:
+    res = ApiHarness().client.post("/api/v1/auth/register", json={**GOOD, "username": username})
+    assert res.status_code == 422
+    assert set(res.json()["error"]["details"]["fields"]) == {"username"}
+
+
+def test_password_rules() -> None:
+    assert password_problem("Sh0rt") is not None
+    assert password_problem("onlyletters") is not None
+    assert password_problem("1234567890") is not None
+    assert password_problem("Password123") is not None  # common, whatever the case
+    assert password_problem("maria2026", username="Maria2026") is not None
+    assert password_problem("a1" * 65) is not None
+    assert password_problem(PASSWORD, "maria_e", "maria@example.com") is None
+
+
+def test_every_wrong_field_is_reported_at_once() -> None:
+    res = ApiHarness().client.post(
+        "/api/v1/auth/register", json={"email": "x", "username": "!", "password": "1"}
     )
-    assert reg_response.requires_verification is True
-    assert reg_response.code is not None
-    assert len(reg_response.code) == 6
+    assert res.status_code == 422
+    assert set(res.json()["error"]["details"]["fields"]) == {"email", "username", "password"}
 
-    # Attempting to log in before verification is rejected with 403 EMAIL_NOT_VERIFIED
-    with pytest.raises(AppError) as exc_unverified:
-        login_user(
-            payload=LoginInputDto(
-                username="maria_r",
-                password="securePassword2026",
-            ),
-            auth_service=auth_service,
-        )
-    assert exc_unverified.value.status_code == 403
-    assert exc_unverified.value.code == "EMAIL_NOT_VERIFIED"
 
-    # Reject invalid verification code
-    with pytest.raises(AppError) as exc_code:
-        verify_user_email(
-            payload=VerifyEmailInputDto(
-                email="maria@news.md",
-                code="000000",
-            ),
-            auth_service=auth_service,
-        )
-    assert exc_code.value.status_code == 400
-    assert exc_code.value.code == "INVALID_VERIFICATION_CODE"
-
-    # Resend verification code generates a new code
-    resend_resp = resend_verification_code(
-        payload=SendVerificationCodeInputDto(email="maria@news.md"),
-        auth_service=auth_service,
+def test_email_and_username_are_unique_whatever_the_letter_case() -> None:
+    api = ApiHarness()
+    api.client.post("/api/v1/auth/register", json=GOOD)
+    res = api.client.post(
+        "/api/v1/auth/register",
+        json={**GOOD, "email": "MARIA@Example.com", "username": "Maria_E"},
     )
-    assert resend_resp.requires_verification is True
-    assert resend_resp.code is not None
-    assert len(resend_resp.code) == 6
+    assert res.status_code == 409
+    assert set(res.json()["error"]["details"]["fields"]) == {"email", "username"}
 
-    # Verify email with resent code
-    session = verify_user_email(
-        payload=VerifyEmailInputDto(
-            email="maria@news.md",
-            code=resend_resp.code,
-        ),
-        auth_service=auth_service,
+    only_name = api.client.post(
+        "/api/v1/auth/register", json={**GOOD, "email": "other@example.com"}
     )
-    assert session.user.role == "journalist"
-    assert session.user.username == "maria_r"
-    assert session.user.is_verified is True
-    assert session.user.account_age_days == 0
+    assert only_name.status_code == 409
+    assert set(only_name.json()["error"]["details"]["fields"]) == {"username"}
 
-    # Login now succeeds with username
-    login_session = login_user(
-        payload=LoginInputDto(
-            username="maria_r",
-            password="securePassword2026",
-        ),
-        auth_service=auth_service,
+
+def test_database_itself_refuses_a_duplicate_account() -> None:
+    db = DatabaseManager(":memory:")
+    repo = SqliteUserRepository(db, PasswordHasher(iterations=1_000))
+    assert repo.create_user("u1", "a@example.com", "Ana", "h") is not None
+    assert repo.create_user("u2", "b@example.com", "ana", "h") is None
+    assert repo.create_user("u3", "A@example.com", "other", "h") is None
+
+
+@pytest.mark.parametrize("identifier", ["maria@example.com", "MARIA@EXAMPLE.COM", "maria_e", "Maria_E"])
+def test_login_with_email_or_username(identifier: str) -> None:
+    api = ApiHarness()
+    api.client.post("/api/v1/auth/register", json=GOOD)
+    res = api.client.post(
+        "/api/v1/auth/login", json={"identifier": identifier, "password": PASSWORD}
     )
-    assert login_session.user.email == "maria@news.md"
-    assert login_session.user.username == "maria_r"
-
-    # Reject duplicate registration by email
-    with pytest.raises(AppError) as exc_dup_email:
-        register_user(
-            payload=RegisterInputDto(
-                username="maria_alt",
-                fullName="Maria Researcher",
-                email="maria@news.md",
-                organization="News MD",
-                password="securePassword2026",
-            ),
-            auth_service=auth_service,
-        )
-    assert exc_dup_email.value.status_code == 409
-    assert exc_dup_email.value.code == "EMAIL_ALREADY_REGISTERED"
-
-    # Reject duplicate registration by username
-    with pytest.raises(AppError) as exc_dup_user:
-        register_user(
-            payload=RegisterInputDto(
-                username="maria_r",
-                fullName="Maria Researcher",
-                email="maria2@news.md",
-                organization="News MD",
-                password="securePassword2026",
-            ),
-            auth_service=auth_service,
-        )
-    assert exc_dup_user.value.status_code == 409
-    assert exc_dup_user.value.code == "USERNAME_ALREADY_TAKEN"
+    assert res.status_code == 200
 
 
-def test_login_rate_limiting_refresh_and_logout() -> None:
-    auth_service = _build_services()
-
-    # 5 failed login attempts trigger 429 RATE_LIMITED on the 6th attempt
-    for _ in range(5):
-        with pytest.raises(AppError) as exc_bad:
-            login_user(
-                payload=LoginInputDto(email="ion.rusu@scamguard.md", password="wrongpassword1"),
-                auth_service=auth_service,
-            )
-        assert exc_bad.value.status_code == 401
-
-    with pytest.raises(AppError) as exc_rate:
-        login_user(
-            payload=LoginInputDto(email="ion.rusu@scamguard.md", password="journalist2026"),
-            auth_service=auth_service,
-        )
-    assert exc_rate.value.status_code == 429
-    assert exc_rate.value.code == "RATE_LIMITED"
-
-    # Admin login succeeds, refresh rotates tokens, and logout revokes access token
-    admin_session = login_user(
-        payload=LoginInputDto(email="elena.botnari@scamguard.md", password="scamguard2026"),
-        auth_service=auth_service,
+def test_unknown_account_and_wrong_password_look_the_same() -> None:
+    api = ApiHarness()
+    api.client.post("/api/v1/auth/register", json=GOOD)
+    wrong = api.client.post(
+        "/api/v1/auth/login", json={"identifier": "maria_e", "password": "Wrong-pass-1"}
     )
-    assert admin_session.user.role == "admin"
-
-    me = get_me(token=admin_session.access_token, auth_service=auth_service)
-    assert me.email == "elena.botnari@scamguard.md"
-
-    refreshed = refresh_user_token(
-        payload=RefreshTokenInputDto(refreshToken=admin_session.refresh_token),
-        auth_service=auth_service,
+    unknown = api.client.post(
+        "/api/v1/auth/login", json={"identifier": "nobody", "password": "Wrong-pass-1"}
     )
-    assert refreshed.access_token != admin_session.access_token
-
-    logout_user(token=refreshed.access_token, auth_service=auth_service)
-    with pytest.raises(AppError) as exc_revoked:
-        get_me(token=refreshed.access_token, auth_service=auth_service)
-    assert exc_revoked.value.status_code == 401
-    assert exc_revoked.value.code == "TOKEN_REVOKED"
+    assert wrong.status_code == unknown.status_code == 401
+    assert wrong.json() == unknown.json()
 
 
-def test_rbac_enforcement_across_visitor_journalist_and_admin_roles() -> None:
-    auth_service = _build_services()
-
-    # 1. Visitor (no token) is rejected with 401
-    with pytest.raises(AppError) as exc_visitor:
-        auth_service.require_roles(None, ("journalist", "admin"))
-    assert exc_visitor.value.status_code == 401
-
-    # 2. Journalist passes a journalist/admin check but is rejected with 403 on an admin-only one
-    journalist_session = login_user(
-        payload=LoginInputDto(email="ion.rusu@scamguard.md", password="journalist2026"),
-        auth_service=auth_service,
+def test_failed_logins_are_limited_per_account_and_the_block_expires() -> None:
+    now = [1000.0]
+    auth = build_auth_service(
+        rate_limiter=LoginRateLimiter(max_attempts=3, window_seconds=60, clock=lambda: now[0])
     )
-    allowed = auth_service.require_roles(journalist_session.access_token, ("journalist", "admin"))
-    assert allowed.role == "journalist"
-    with pytest.raises(AppError) as exc_forbidden:
-        auth_service.require_roles(journalist_session.access_token, ("admin",))
-    assert exc_forbidden.value.status_code == 403
-    assert exc_forbidden.value.code == "FORBIDDEN"
+    # Mixing email and username doesn't buy extra attempts.
+    for identifier in ("ion_rusu", "ion.rusu@scamguard.md", "ion_rusu"):
+        with pytest.raises(AppError) as bad:
+            auth.login(LoginInputDto(identifier=identifier, password="wrong-pass-1"))
+        assert bad.value.status_code == 401
+    with pytest.raises(AppError) as limited:
+        auth.login(LoginInputDto(identifier="ion_rusu", password="journalist2026"))
+    assert limited.value.status_code == 429
 
-    # 3. Admin passes both checks
-    admin_session = login_user(
-        payload=LoginInputDto(email="elena.botnari@scamguard.md", password="scamguard2026"),
-        auth_service=auth_service,
+    now[0] += 61
+    session = auth.login(LoginInputDto(identifier="ion_rusu", password="journalist2026"))
+    assert session.user.username == "ion_rusu"
+
+
+def _login(api: ApiHarness) -> dict[str, str]:
+    res = api.client.post("/api/v1/auth/register", json=GOOD)
+    return {"access": res.json()["accessToken"], "refresh": res.json()["refreshToken"]}
+
+
+def _refresh(api: ApiHarness, token: str) -> tuple[int, dict[str, str]]:
+    res = api.client.post("/api/v1/auth/refresh", json={"refreshToken": token})
+    return res.status_code, res.json()
+
+
+def _me(api: ApiHarness, token: str) -> int:
+    return api.client.get(
+        "/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"}
+    ).status_code
+
+
+def test_refresh_rotates_and_two_tabs_at_once_both_survive() -> None:
+    api = ApiHarness()
+    first = _login(api)
+    status, second = _refresh(api, first["refresh"])
+    assert status == 200 and second["refreshToken"] != first["refresh"]
+
+    # The other tab still held the old token a moment ago: it gets the current session.
+    status, other_tab = _refresh(api, first["refresh"])
+    assert status == 200
+    assert _refresh(api, other_tab["refreshToken"])[0] == 200
+
+
+def test_reusing_an_old_refresh_token_later_ends_the_session() -> None:
+    api = ApiHarness()
+    first = _login(api)
+    _, second = _refresh(api, first["refresh"])
+    api.db.connection.execute("UPDATE auth_sessions SET rotated_at = rotated_at - 60")
+    assert _refresh(api, first["refresh"])[0] == 401
+    assert _refresh(api, second["refreshToken"])[0] == 401
+    assert _me(api, second["accessToken"]) == 401
+
+
+def test_logout_ends_both_tokens_even_after_a_restart() -> None:
+    api = ApiHarness()
+    tokens = _login(api)
+    api.client.post(
+        "/api/v1/auth/logout", headers={"Authorization": f"Bearer {tokens['access']}"}
     )
-    assert auth_service.require_roles(admin_session.access_token, ("admin",)).role == "admin"
-
-    # OpenAPI schema includes the auth routes; the thresholds editor is gone
-    openapi_paths = create_app().openapi()["paths"]
-    for path in ("register", "verify-email", "resend-code", "login", "refresh", "logout", "me"):
-        assert f"/api/v1/auth/{path}" in openapi_paths
-    assert "/api/v1/admin/parameters" not in openapi_paths
+    api.auth = build_auth_service(api.db)  # a new process with the same database
+    assert _me(api, tokens["access"]) == 401
+    assert _refresh(api, tokens["refresh"])[0] == 401
 
 
-def test_account_age_comes_from_creation_date_and_demo_users_are_opt_in(monkeypatch) -> None:
-    from app.services.auth_service import _account_age_days
+def test_logging_out_one_device_keeps_the_other() -> None:
+    api = ApiHarness()
+    phone = _login(api)
+    laptop = api.client.post(
+        "/api/v1/auth/login", json={"identifier": "maria_e", "password": PASSWORD}
+    ).json()
+    api.client.post("/api/v1/auth/logout", headers={"Authorization": f"Bearer {phone['access']}"})
+    assert _me(api, phone["access"]) == 401
+    assert _me(api, laptop["accessToken"]) == 200
 
-    assert _account_age_days("2026-01-01T00:00:00Z") > 0
-    assert _account_age_days("not a date") == 0
-    from datetime import UTC, datetime
 
-    assert _account_age_days(datetime.now(UTC).isoformat()) == 0
+def test_forged_expired_and_wrong_type_tokens_are_rejected() -> None:
+    api = ApiHarness()
+    tokens = _login(api)
+    claims = jwt.decode(tokens["access"], options={"verify_signature": False})
+    forged = jwt.encode(claims, "another-key-that-is-also-long-enough-123", algorithm="HS256")
+    unsigned = jwt.encode(claims, None, algorithm="none")
+    expired = jwt.encode({**claims, "exp": int(time.time()) - 1}, TEST_SECRET, algorithm="HS256")
+    for bad in (forged, unsigned, expired, tokens["refresh"], "junk", ""):
+        assert _me(api, bad) == 401
+    assert _refresh(api, tokens["access"])[0] == 401
 
+
+def test_signing_key_is_never_a_shared_default(tmp_path: Path) -> None:
+    key_file = tmp_path / "key"
+    dev = Settings(_env_file=None, secret_key="change-me")  # type: ignore[call-arg]
+    generated = resolve_secret_key(dev, key_file)
+    assert len(generated) == 64
+    assert resolve_secret_key(dev, key_file) == generated  # logins survive a restart
+
+    prod = Settings(_env_file=None, environment="production", secret_key=None)  # type: ignore[call-arg]
+    with pytest.raises(RuntimeError):
+        resolve_secret_key(prod, tmp_path / "other")
+    real = Settings(_env_file=None, environment="production", secret_key="x" * 40)  # type: ignore[call-arg]
+    assert resolve_secret_key(real) == "x" * 40
+    with pytest.raises(ValueError):
+        TokenManager(secret_key="short")
+
+
+def test_everything_except_auth_and_health_needs_a_login() -> None:
+    api = ApiHarness()
+    open_paths = {
+        "/health", "/api/v1/health", "/api/v1/meta", "/api/v1/auth/register",
+        "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout",
+    }  # fmt: skip
+    checked = 0
+    for path, methods in api.app.openapi()["paths"].items():
+        if path in open_paths:
+            continue
+        for method in methods:
+            res = api.client.request(method.upper(), path.replace("{", "").replace("}", ""), json={})
+            assert res.status_code == 401, f"{method} {path} answered {res.status_code}"
+            checked += 1
+    assert checked > 10
+
+
+def test_demo_users_are_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SCAMGUARD_SEED_DEMO_USERS", raising=False)
-    db_manager = DatabaseManager(":memory:")
-    repo = SqliteUserRepository(db_manager=db_manager, hasher=PasswordHasher(iterations=1_000))
+    repo = SqliteUserRepository(DatabaseManager(":memory:"), PasswordHasher(iterations=1_000))
     assert repo.get_by_email("elena.botnari@scamguard.md") is None
-    assert repo.get_by_email("ion.rusu@scamguard.md") is None
 
 
-def test_idempotent_verification_and_unverified_reregistration() -> None:
-    auth_service = _build_services()
-
-    reg = register_user(
-        payload=RegisterInputDto(
-            username="resilient_user",
-            fullName="Resilient User",
-            email="resilient@newsroom.md",
-            organization="Investigative Hub",
-            password="StrongPassword2026!",
-        ),
-        auth_service=auth_service,
+def test_accounts_from_before_keep_working_after_the_migration() -> None:
+    db = DatabaseManager(":memory:")
+    conn = db.connection
+    conn.execute("CREATE TABLE schema_migrations (revision TEXT PRIMARY KEY, applied_at TEXT)")
+    for path in sorted(MIGRATIONS_DIR.glob("000[1-8]_*.py")):
+        spec = importlib.util.spec_from_file_location(path.stem, path)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        for statement in module.UPGRADE_SQL:
+            conn.execute(statement)
+        conn.execute("INSERT INTO schema_migrations VALUES (?, '')", (module.REVISION_ID,))
+    hasher = PasswordHasher(iterations=1_000)
+    old_hash = hasher.hash_password(PASSWORD).replace("pbkdf2-sha256", "argon2id-compat")
+    conn.execute(
+        "INSERT INTO users VALUES ('u1', 'old@example.com', 'Old Name', 'Org', 'journalist', ?, '2026-01-01')",
+        (old_hash,),
     )
-    assert reg.requires_verification is True
-    assert reg.code is not None
-
-    # Re-registering with same email before verifying should re-issue code
-    rereg = register_user(
-        payload=RegisterInputDto(
-            username="resilient_user",
-            fullName="Resilient User",
-            email="resilient@newsroom.md",
-            organization="Investigative Hub",
-            password="StrongPassword2026!",
-        ),
-        auth_service=auth_service,
+    conn.execute("INSERT INTO user_profiles VALUES ('u1', 'old.name', 'old@example.com', 0, '')")
+    conn.execute(
+        "INSERT INTO users VALUES ('u2', 'noprofile@example.com', 'N', 'O', 'admin', ?, '2026-01-01')",
+        (old_hash,),
     )
-    assert rereg.requires_verification is True
-    assert rereg.code is not None
+    conn.commit()
 
-    # Verify with the newly issued code
-    session = verify_user_email(
-        payload=VerifyEmailInputDto(email="resilient@newsroom.md", code=rereg.code),
-        auth_service=auth_service,
-    )
-    assert session.user.is_verified is True
-
-    # Idempotent re-verify (e.g. accidental double submit) returns the session without error
-    session_repeat = verify_user_email(
-        payload=VerifyEmailInputDto(email="resilient@newsroom.md", code=rereg.code),
-        auth_service=auth_service,
-    )
-    assert session_repeat.user.id == session.user.id
-    assert session_repeat.user.is_verified is True
+    auth = build_auth_service(db)
+    session = auth.login(LoginInputDto(identifier="old.name", password=PASSWORD))
+    assert session.user.email == "old@example.com"
+    assert auth.login(LoginInputDto(identifier="noprofile@example.com", password=PASSWORD))
+    stored = conn.execute("SELECT password_hash FROM users WHERE id = 'u1'").fetchone()[0]
+    assert stored.startswith("$pbkdf2-sha256$")  # upgraded on login

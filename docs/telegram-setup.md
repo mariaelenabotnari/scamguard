@@ -101,5 +101,5 @@ Expected output:
 * **Docker Persistence**: The `docker-compose.yml` mounts `./sessions:/app/sessions`. Once created on the host, the session is immediately available to the `scamguard-backend` container across rebuilds and restarts.
 * **Non-Crashing Startup Check**: When the backend starts up, it logs the session status:
   * If valid: `[INFO] Telegram MTProto session file found at ... Collector initialized.`
-  * If missing or unauthenticated: `[WARN] Telegram session is missing or unauthenticated (...). Collector will fall back to simulated adapter until configured.`
+  * If missing or unauthenticated: `[WARN] Telegram session is missing or unauthenticated (...)`. New posts cannot be downloaded until you log in.
   The API remains up and accessible even if the session is temporarily missing or needs re-authentication.

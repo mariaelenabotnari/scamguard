@@ -1,210 +1,137 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AppShell } from '../../../components/layout';
-import { Button, Card, EmptyState, Icon, Skeleton } from '../../../components/ui';
-import type { WatchlistChannelDto } from '../../../dtos/channel.dto';
-import { authService } from '../../../services/auth.service';
-import { channelService, type IChannelService } from '../../../services/channel.service';
-import { clusterService, type IClusterService } from '../../../services/cluster.service';
+import { PageHeader } from '../../../components/PageHeader';
+import { QueryState } from '../../../components/QueryState';
+import { Button, Card, EmptyState } from '../../../components/ui';
+import type { PostGroupDto } from '../../../dtos/group.dto';
+import { errorText } from '../../../lib/errors';
+import { channelService } from '../../../services/channel.service';
+import { groupService } from '../../../services/group.service';
+import { GroupList } from '../../messages/components/GroupList';
+import { plural } from '../../messages/wording';
 import { ChannelPicker } from '../components/ChannelPicker';
-import { FlaggedList } from '../components/FlaggedList';
 import { PeriodPicker } from '../components/PeriodPicker';
-import { useFlaggedMessages } from '../hooks/useFlaggedMessages';
-import { PERIOD_OPTIONS } from '../periods';
 
-export interface DashboardPageProps {
-  channelsService?: IChannelService;
-  clustersService?: IClusterService;
-}
+const isFlagged = (group: PostGroupDto) => group.label.status === 'possible_narrative';
 
-function StepTitle({ number, title }: { number: number; title: string }) {
+function CollectButton() {
+  const client = useQueryClient();
+  const collect = useMutation({
+    mutationFn: channelService.collect,
+    onSuccess: () => void client.invalidateQueries(),
+  });
+  const message = collect.isError
+    ? errorText(collect.error)
+    : collect.data
+      ? (collect.data.errorMessage ??
+        (collect.data.messagesSaved > 0
+          ? `${plural(collect.data.messagesSaved, 'new post')} downloaded.`
+          : 'No new posts.'))
+      : null;
   return (
-    <h2 className="mb-3 flex items-center gap-2.5 text-sm font-bold text-ink-primary">
-      <span
-        aria-hidden="true"
-        className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-brand-700 text-[11px] text-white"
+    <>
+      {message ? (
+        <span role="status" className="text-xs text-ink-muted">
+          {message}
+        </span>
+      ) : null}
+      <Button
+        variant="outline"
+        size="sm"
+        leftIcon="rotate-right"
+        isLoading={collect.isPending}
+        onClick={() => collect.mutate()}
       >
-        {number}
-      </span>
-      {title}
-    </h2>
+        Get new posts
+      </Button>
+    </>
   );
 }
 
-export function DashboardPage({
-  channelsService = channelService,
-  clustersService = clusterService,
-}: DashboardPageProps) {
-  const [channels, setChannels] = useState<readonly WatchlistChannelDto[] | null>(null);
-  const [channelsError, setChannelsError] = useState<string | null>(null);
-  const [days, setDays] = useState<number>(7);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [refreshMessage, setRefreshMessage] = useState<string | null>(null);
-
-  const loadChannels = useCallback(() => {
-    setChannelsError(null);
-    channelsService
-      .getWatchlist()
-      .then(setChannels)
-      .catch((err: unknown) =>
-        setChannelsError(err instanceof Error ? err.message : 'Could not load your channels.'),
-      );
-  }, [channelsService]);
-
-  useEffect(() => {
-    loadChannels();
-  }, [loadChannels]);
-
-  const activeChannels = useMemo(
-    () => (channels ?? []).filter((c) => c.status === 'active'),
-    [channels],
-  );
-  const activeIds = useMemo(() => activeChannels.map((c) => c.id), [activeChannels]);
-  const followedIds = useMemo(() => new Set(activeIds), [activeIds]);
-
-  const { flagged, isLoading, error, reload } = useFlaggedMessages(
-    activeIds,
-    days,
-    clustersService,
-  );
-
-  const periodLabel = PERIOD_OPTIONS.find((p) => p.days === days)?.label ?? `${days} days`;
-
-  const handleRefresh = async () => {
-    if (!authService.hasSession()) {
-      setRefreshMessage('Sign in to fetch the newest posts from Telegram.');
-      return;
-    }
-    setIsRefreshing(true);
-    setRefreshMessage(null);
-    try {
-      await clustersService.refreshFromTelegram();
-      setRefreshMessage('Up to date.');
-      reload();
-    } catch (err: unknown) {
-      setRefreshMessage(err instanceof Error ? err.message : 'Could not fetch new posts.');
-    } finally {
-      setIsRefreshing(false);
-    }
-  };
-
-  const hasChannels = activeChannels.length > 0;
+export function DashboardPage() {
+  const [days, setDays] = useState(7);
+  const [selected, setSelected] = useState<readonly string[]>([]);
+  const channels = useQuery({ queryKey: ['channels'], queryFn: channelService.list });
+  const hasChannels = (channels.data?.length ?? 0) > 0;
+  const groups = useQuery({
+    queryKey: ['groups', { days, selected }],
+    queryFn: () => groupService.list({ days, channelIds: selected }),
+    enabled: hasChannels,
+    placeholderData: keepPreviousData,
+  });
 
   return (
     <AppShell>
-      <div className="mx-auto flex max-w-4xl flex-col gap-6">
-        <header>
-          <h1 className="text-2xl font-extrabold text-ink-primary">Overview</h1>
-          <p className="mt-1 text-sm text-ink-muted">
-            Follow Telegram channels, choose a period, and see which messages were posted by several
-            channels.
-          </p>
-        </header>
-
-        <Card className="grid gap-6 md:grid-cols-[1fr_16rem]">
-          <section aria-label="Channels to follow">
-            <StepTitle number={1} title="Channels to follow" />
-            {channels === null && !channelsError ? (
-              <Skeleton variant="block" className="h-24 w-full" />
+      <div className="mx-auto max-w-4xl space-y-6">
+        <PageHeader
+          title="Overview"
+          description="Which messages do several of your channels push at once?"
+          actions={hasChannels ? <CollectButton /> : undefined}
+        />
+        <QueryState query={channels} what="your channels">
+          {(list) =>
+            list.length === 0 ? (
+              <EmptyState
+                icon="tower-broadcast"
+                title="No channels yet"
+                description="Add the public Telegram channels you want to compare."
+                action={
+                  <Link
+                    to="/channels"
+                    className="inline-flex h-9 items-center rounded-badge bg-brand-700 px-4 text-xs font-semibold text-white hover:bg-brand-800"
+                  >
+                    Add channels
+                  </Link>
+                }
+              />
             ) : (
-              <ChannelPicker channels={channels ?? []} />
-            )}
-            {channelsError ? (
-              <p role="alert" className="mt-2 text-xs font-medium text-status-dangerText">
-                {channelsError}
-              </p>
-            ) : null}
-          </section>
-
-          <section aria-label="Time period">
-            <StepTitle number={2} title="Look back" />
-            <PeriodPicker days={days} onChange={setDays} />
-          </section>
-        </Card>
-
-        <section aria-label="Flagged messages" className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="flex items-center gap-2.5 text-sm font-bold text-ink-primary">
-              <span
-                aria-hidden="true"
-                className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-brand-700 text-[11px] text-white"
-              >
-                3
-              </span>
-              Flagged messages
-              {hasChannels && !isLoading && !error ? (
-                <span className="font-medium text-ink-muted">
-                  · {flagged.length} in the last {periodLabel}
-                </span>
-              ) : null}
-            </h2>
-            <div className="flex items-center gap-3">
-              {refreshMessage ? (
-                <span role="status" className="text-xs font-medium text-ink-muted">
-                  {refreshMessage}
-                </span>
-              ) : null}
-              <Button
-                variant="outline"
-                size="sm"
-                leftIcon="rotate-right"
-                isLoading={isRefreshing}
-                disabled={!hasChannels}
-                onClick={() => void handleRefresh()}
-              >
-                Fetch newest posts
-              </Button>
-            </div>
-          </div>
-
-          {!hasChannels && channels !== null ? (
-            <EmptyState
-              icon="tower-broadcast"
-              title="No channels yet"
-              description="Add at least one public Telegram channel on the Channels page to start looking for repeated messages."
-              action={
-                <Link
-                  to="/channels"
-                  className="inline-flex h-8 items-center rounded-lg bg-brand-700 px-3 text-xs font-semibold text-white hover:bg-brand-800"
-                >
-                  Add channels
-                </Link>
-              }
-            />
-          ) : isLoading ? (
-            <div aria-label="Loading flagged messages" className="space-y-4">
-              <Skeleton variant="block" className="h-48 w-full" />
-              <Skeleton variant="block" className="h-48 w-full" />
-            </div>
-          ) : error ? (
-            <EmptyState
-              icon="triangle-exclamation"
-              title="Could not load flagged messages"
-              description={error}
-              action={
-                <Button variant="primary" size="sm" leftIcon="rotate-right" onClick={reload}>
-                  Try again
-                </Button>
-              }
-            />
-          ) : hasChannels && flagged.length === 0 ? (
-            <EmptyState
-              icon="circle-check"
-              title="Nothing flagged"
-              description={`No message was posted by several channels in the last ${periodLabel}. Try a longer period or fetch the newest posts.`}
-            />
-          ) : (
-            <FlaggedList flagged={flagged} followedIds={followedIds} service={clustersService} />
-          )}
-        </section>
-
-        <p className="flex items-start gap-2 text-xs text-ink-muted">
-          <Icon name="circle-info" className="mt-0.5" />
-          <span>
-            A flag means several channels posted almost the same text. It is not a verdict on
-            whether the text is true.
-          </span>
-        </p>
+              <>
+                <Card padding="none" className="space-y-4 p-5">
+                  <PeriodPicker days={days} onChange={setDays} />
+                  <ChannelPicker channels={list} selected={selected} onChange={setSelected} />
+                </Card>
+                <QueryState query={groups} what="shared messages">
+                  {(all) =>
+                    all.length === 0 ? (
+                      <EmptyState
+                        icon="circle-check"
+                        title="No shared messages"
+                        description={
+                          list.length === 1
+                            ? 'Add another channel, so there is something to compare with.'
+                            : 'No other channel posted the same messages in this period.'
+                        }
+                      />
+                    ) : (
+                      <section aria-label="Shared messages" className="space-y-4">
+                        <p className="text-sm text-ink-secondary">
+                          <strong className="text-ink-primary">
+                            {plural(all.length, 'shared message')}
+                          </strong>
+                          , {all.filter(isFlagged).length} with a possible narrative.
+                        </p>
+                        <GroupList
+                          key={`${days} ${selected.join()}`}
+                          groups={[...all].sort(
+                            (a, b) =>
+                              Number(isFlagged(b)) - Number(isFlagged(a)) ||
+                              b.channelsCount - a.channelsCount,
+                          )}
+                        />
+                      </section>
+                    )
+                  }
+                </QueryState>
+                <p className="text-xs text-ink-muted">
+                  “Possible narrative” means a message resembles known disinformation. It is a
+                  reason to check it, not proof that it is false.
+                </p>
+              </>
+            )
+          }
+        </QueryState>
       </div>
     </AppShell>
   );

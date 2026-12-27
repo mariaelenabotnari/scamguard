@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import type { UserProfileSummaryDto } from '../../dtos/layout.dto';
+import type { AuthUserDto } from '../../dtos/auth.dto';
 import { Icon } from '../ui';
 
 export interface TopbarProps {
@@ -8,7 +7,7 @@ export interface TopbarProps {
   onSearchChange: (value: string) => void;
   onSearchSubmit: (query: string) => void;
   unreadAlertsCount: number;
-  user?: UserProfileSummaryDto;
+  user: AuthUserDto | null;
   onSignOut?: () => void;
   onOpenMobileMenu: () => void;
   onOpenAlerts?: () => void;
@@ -65,8 +64,8 @@ export function Topbar({
             type="search"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search channels, messages or clusters..."
-            aria-label="Search channels, messages, or clusters"
+            placeholder="Search your channels and their posts"
+            aria-label="Search your channels and their posts"
             className="w-full bg-transparent text-xs font-medium text-ink-primary placeholder:text-ink-muted focus:outline-none"
           />
         </form>
@@ -91,23 +90,16 @@ export function Topbar({
         </button>
 
         {/* User Profile Avatar & Menu */}
-        {user && user.role === 'visitor' ? (
-          <Link
-            to="/login"
-            className="inline-flex h-9 items-center rounded-badge bg-brand-700 px-4 text-xs font-semibold text-white shadow-pill transition-colors hover:bg-brand-800"
-          >
-            Sign in
-          </Link>
-        ) : user ? (
+        {user ? (
           <div ref={userMenuRef} className="relative">
             <button
               type="button"
               onClick={() => setIsUserMenuOpen((prev) => !prev)}
-              aria-label={`User menu for ${user.fullName}`}
+              aria-label={`User menu for ${user.username}`}
               aria-expanded={isUserMenuOpen}
               className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-brand-800 text-xs font-bold text-white shadow-card transition-all hover:ring-2 hover:ring-brand-400"
             >
-              {user.initials}
+              {user.username.slice(0, 2).toUpperCase()}
             </button>
 
             {isUserMenuOpen ? (
@@ -117,15 +109,8 @@ export function Topbar({
                 className="absolute right-0 top-11 z-30 w-52 rounded-card border border-brand-100 bg-surface-card p-3 shadow-card animate-in fade-in zoom-in-95"
               >
                 <div className="border-b border-brand-100/60 pb-2.5">
-                  <p className="truncate text-xs font-bold text-ink-primary">
-                    {user.fullName}
-                  </p>
-                  <p className="truncate text-[11px] font-medium text-ink-muted">
-                    {user.roleLabel}
-                  </p>
-                  <span className="mt-1.5 inline-block rounded-full bg-brand-100 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-brand-700">
-                    {user.role}
-                  </span>
+                  <p className="truncate text-xs font-bold text-ink-primary">{user.username}</p>
+                  <p className="truncate text-[11px] font-medium text-ink-muted">{user.email}</p>
                 </div>
 
                 <div className="pt-2">
@@ -139,7 +124,7 @@ export function Topbar({
                     className="flex w-full items-center gap-2 rounded-badge px-2.5 py-1.5 text-xs font-semibold text-status-dangerText transition-colors hover:bg-status-dangerBg"
                   >
                     <Icon name="right-from-bracket" className="text-xs" />
-                    <span>Sign out</span>
+                    <span>Log out</span>
                   </button>
                 </div>
               </div>

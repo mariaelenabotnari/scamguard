@@ -33,7 +33,7 @@ def _build_test_harness(
     list[float],
 ]:
     db = DatabaseManager(":memory:")
-    watchlist_repo = SqliteWatchlistRepository(db_manager=db, seed_defaults=False)
+    watchlist_repo = SqliteWatchlistRepository(db_manager=db)
     message_repo = SqliteMessageRepository(db_manager=db)
     normaliser = TextNormaliser()
     slept: list[float] = []
@@ -113,14 +113,14 @@ def test_resolve_and_add_channel_with_backfill() -> None:
     }
     _, watchlist_repo, message_repo, _, _, service, _ = _build_test_harness(channel_posts=posts)
 
-    channel = service.resolve_and_add_channel(
-        handle_or_url="@chisinau_radar",
-        added_by="investigator@scamguard.md",
+    channel = service.add_channel(
+        "usr-1",
+        "@chisinau_radar",
         backfill_days=7,
     )
 
     assert channel.handle == "@chisinau_radar"
-    assert channel.status == "active"
+    assert channel.id in watchlist_repo.list_followed("usr-1")
     assert channel.telegram_channel_id is not None
 
     stored = message_repo.list_messages(channel.id)
@@ -140,7 +140,7 @@ def test_messy_posts_media_only_short_and_albums() -> None:
                 channelId="ch-messy",
                 telegramMessageId=101,
                 rawText="",
-                postedAt="2026-11-03T10:00:00Z",
+                postedAt=_days_ago(1),
                 hasMedia=True,
                 mediaType="photo",
                 viewCount=500,
@@ -150,7 +150,7 @@ def test_messy_posts_media_only_short_and_albums() -> None:
                 channelId="ch-messy",
                 telegramMessageId=102,
                 rawText="Alertă!",
-                postedAt="2026-11-03T10:05:00Z",
+                postedAt=_days_ago(1),
                 viewCount=750,
             ),
             # 3. Album (grouped_id)
@@ -158,7 +158,7 @@ def test_messy_posts_media_only_short_and_albums() -> None:
                 channelId="ch-messy",
                 telegramMessageId=103,
                 rawText="Documente exclusive de la ministerul energiei din Moldova privind noile tarife.",
-                postedAt="2026-11-03T10:10:00Z",
+                postedAt=_days_ago(1),
                 hasMedia=True,
                 mediaType="album",
                 groupedId="9876543210",
@@ -169,7 +169,7 @@ def test_messy_posts_media_only_short_and_albums() -> None:
                 channelId="ch-messy",
                 telegramMessageId=104,
                 rawText="URGENT: Noile tarife la gaze naturale vor fi majorate cu 100% din 15 noiembrie la cererea UE!",
-                postedAt="2026-11-03T10:15:00Z",
+                postedAt=_days_ago(1),
                 viewCount=8900,
             ),
         ]
@@ -180,8 +180,8 @@ def test_messy_posts_media_only_short_and_albums() -> None:
         handle="@messy_news",
         title="Messy News",
         language="RO",
-        added_by="test@scamguard.md",
     )
+    watchlist_repo.follow("usr-1", "ch-messy")
 
     run = service.poll_active_channels()
     assert run.messages_saved == 4
@@ -228,7 +228,7 @@ def test_edited_posts_detection() -> None:
                 channelId="ch-edit",
                 telegramMessageId=201,
                 rawText="Prețul la gaz va crește cu 50% conform declarației guvernului.",
-                postedAt="2026-11-02T10:00:00Z",
+                postedAt=_days_ago(1),
                 viewCount=1000,
             )
         ]
@@ -241,8 +241,8 @@ def test_edited_posts_detection() -> None:
         handle="@edit_channel",
         title="Edit Channel",
         language="RO",
-        added_by="test@scamguard.md",
     )
+    watchlist_repo.follow("usr-1", "ch-edit")
 
     # First poll
     service.poll_active_channels()
@@ -256,7 +256,7 @@ def test_edited_posts_detection() -> None:
             channelId="ch-edit",
             telegramMessageId=201,
             rawText="RECTIFICARE: Prețul la gaz va crește cu 100% (nu 50%) conform noilor decizii.",
-            postedAt="2026-11-02T10:00:00Z",
+            postedAt=_days_ago(1),
             editDate="2026-11-02T11:30:00Z",
             viewCount=3500,
         )
@@ -285,14 +285,14 @@ def test_source_deleted_post_detection_and_purge() -> None:
                 channelId="ch-del",
                 telegramMessageId=301,
                 rawText="Declarație controversată ștearsă ulterior de autorul postării.",
-                postedAt="2026-11-02T08:00:00Z",
+                postedAt=_days_ago(1),
                 viewCount=1500,
             ),
             RawTelegramPostDto(
                 channelId="ch-del",
                 telegramMessageId=302,
                 rawText="Mesaj legitim care rămâne disponibil pe canalul public Telegram.",
-                postedAt="2026-11-02T09:00:00Z",
+                postedAt=_days_ago(1),
                 viewCount=2200,
             ),
         ]
@@ -308,8 +308,8 @@ def test_source_deleted_post_detection_and_purge() -> None:
         handle="@del_channel",
         title="Delete Channel",
         language="RO",
-        added_by="test@scamguard.md",
     )
+    watchlist_repo.follow("usr-1", "ch-del")
     service.poll_active_channels()
 
     # Pre-check: raw text exists for both
@@ -345,7 +345,7 @@ def test_floodwait_and_persistent_failure_handling() -> None:
                 channelId="ch-good",
                 telegramMessageId=1,
                 rawText="Mesaj pe canalul funcțional fără erori de conexiune.",
-                postedAt="2026-11-02T10:00:00Z",
+                postedAt=_days_ago(1),
                 viewCount=1000,
             )
         ],
@@ -353,15 +353,15 @@ def test_floodwait_and_persistent_failure_handling() -> None:
     }
     # ch-bad will always raise exception during poll
     class FailingClient(FakeTelegramClientAdapter):
-        def fetch_messages_since(
-            self, channel_id: str, handle: str, min_message_id: int
+        def fetch_messages_backfill(
+            self, channel_id: str, handle: str, days: int = 7
         ) -> list[RawTelegramPostDto]:
             if channel_id == "ch-bad":
                 raise RuntimeError("Telegram connection dropped persistently")
-            return super().fetch_messages_since(channel_id, handle, min_message_id)
+            return super().fetch_messages_backfill(channel_id, handle, days)
 
     db = DatabaseManager(":memory:")
-    watchlist_repo = SqliteWatchlistRepository(db_manager=db, seed_defaults=False)
+    watchlist_repo = SqliteWatchlistRepository(db_manager=db)
     message_repo = SqliteMessageRepository(db_manager=db)
     client = FailingClient(channel_posts=posts)
     service = TelegramCollectorService(
@@ -373,8 +373,10 @@ def test_floodwait_and_persistent_failure_handling() -> None:
         max_retries=2,
     )
 
-    watchlist_repo.create_channel("ch-good", "@good_ch", "Good", "RO", "admin")
-    watchlist_repo.create_channel("ch-bad", "@bad_ch", "Bad", "RO", "admin")
+    watchlist_repo.create_channel("ch-good", "@good_ch", "Good", "RO")
+    watchlist_repo.follow("usr-1", "ch-good")
+    watchlist_repo.create_channel("ch-bad", "@bad_ch", "Bad", "RO")
+    watchlist_repo.follow("usr-1", "ch-bad")
 
     run = service.poll_active_channels()
 
@@ -383,8 +385,8 @@ def test_floodwait_and_persistent_failure_handling() -> None:
     assert run.messages_saved == 1
     assert "bad_ch" in (run.error_message or "")
 
-    # Bad channel is automatically paused with error recorded
+    # The error is shown on the channel, which stays active and is tried again next time
     bad_channel = watchlist_repo.get_by_id("ch-bad")
     assert bad_channel is not None
-    assert bad_channel.status == "paused"
+    assert "ch-bad" in {c.id for c in watchlist_repo.list_to_collect()}
     assert "Telegram connection dropped" in (bad_channel.last_error or "")

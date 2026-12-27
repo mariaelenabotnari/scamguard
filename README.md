@@ -1,20 +1,14 @@
 # ScamGuard
 
-**ScamGuard** is an open-source, investigative research platform designed to assist civil society analysts, journalists, and election monitors in detecting coordinated amplification and strategic disinformation narrative propagation across public Telegram channels in the Republic of Moldova.
+ScamGuard follows public Telegram channels in the Republic of Moldova and shows **which messages several channels post at the same time**, how quickly they follow each other, and which of those messages resemble known disinformation narratives.
 
-ScamGuard is designed as an **evidence-gathering tool with a human in the loop**, not an automated "truth oracle". It detects near-duplicate or semantically equivalent message cascades circulating across independent channels in near real-time, inspects conflicting assertions with an adversarial Detail Guard, maps claims against known fact-check debunks, and computes deterministic channel coordination risk scores (0–100) with audit-ready explanations.
+It gathers evidence for a person to check. "Possible narrative" means a message resembles known disinformation, never that it is proven false.
 
 ---
 
 ## Table of Contents
-1. [Core Capabilities](#core-capabilities)
-2. [How It Works: End-to-End Architecture](#how-it-works-end-to-end-architecture)
-   - [Stage 1: Ingestion & Text Normalisation](#stage-1-ingestion--text-normalisation)
-   - [Stage 2: Multi-Stage Similarity Engine (Exact Hash, MinHash, Embeddings)](#stage-2-multi-stage-similarity-engine)
-   - [Stage 3: Adversarial Detail Guard](#stage-3-adversarial-detail-guard)
-   - [Stage 4: Agglomerative Clustering (Average-Linkage)](#stage-4-agglomerative-clustering)
-   - [Stage 5: Narrative Classification & Fact-Check Debunk Retrieval](#stage-5-narrative-classification--debunk-retrieval)
-   - [Stage 6: Behavioral Coordination Scoring & Wire Anti-Spoofing](#stage-6-behavioral-coordination-scoring--wire-anti-spoofing)
+1. [What it does](#what-it-does)
+2. [How it works](#how-it-works)
 3. [Taxonomy of Strategic Disinformation (13 Categories)](#taxonomy-of-strategic-disinformation-13-categories)
 4. [Coordination & Similarity Pipeline Evaluation](#coordination--similarity-pipeline-evaluation)
 5. [Machine Learning & Target Domain Benchmarks](#machine-learning--target-domain-benchmarks)
@@ -29,103 +23,27 @@ ScamGuard is designed as an **evidence-gathering tool with a human in the loop**
 
 ---
 
-## Core Capabilities
+## What it does
 
-- **Near Real-Time Public Ingestion**: Periodically polls public Telegram broadcast channels using Telethon, collecting text, forward origins, timestamps, and view counts without touching private chats.
-- **Multi-Stage Similarity Detection**: Filters high-volume message streams using exact SHA-256 hashes ($O(1)$), verified MinHash/LSH near-duplicate indexing, and dense multilingual concept embeddings.
-- **Detail Guard Verification**: Detects predicate negation conflicts (*"nu va fi semnat"* vs *"va fi semnat"*) and incompatible quantitative metrics (casualty numbers, percentages, budget figures) to prevent false equivalence.
-- **Temporal Cascade Grouping**: Groups cross-channel propagation into reproducible cascades using average-linkage agglomerative clustering with strict diameter bounds.
-- **Regional Narrative Mapping**: Matches posts against verified debunks (*StopFals.md*, *EUvsDisinfo*) and a 13-category regional taxonomy.
-- **Behavioral Channel Scoring**: Evaluates channel coordination (0–100) based purely on propagation speed, cluster co-publication, and recurring network peers, applying Bayesian shrinkage for low-volume channels.
-- **Wire Agency Anti-Spoofing**: Verifies attributed news agency dispatches (*Moldpres*, *IPN*) against authentic published releases, denying syndication discounts when citation spoofing is detected.
+- **Accounts** with email, username and password. Every account has its own channel list and alerts.
+- **Shared messages**: each message that several channels posted is shown once, with who posted it, when, and which words were changed.
+- **Labels**: a fine-tuned multilingual model marks possible disinformation narratives.
+- **Risk score** from 0 to 100 per channel, with the parts it is made of.
+- **Alerts, search and export** (CSV or JSON).
 
----
-
-## How It Works: End-to-End Architecture
+## How it works
 
 ```mermaid
-flowchart TD
-    A[Public Telegram Channels] -->|Telethon Periodic Ingestion| B[Raw Message Storage]
-    B --> C[TextNormaliser]
-    C -->|NFKC Normalisation, Diacritics, Language Tagging| D[Normalised Text & Shingles]
-    
-    subgraph Similarity Engine
-        D --> E[Stage 1: Exact Hash Match SHA-256]
-        E -->|No exact match| F[Stage 2: Adaptive MinHash + LSH with Verification]
-        F -->|No LSH collision| G[Stage 3: Multilingual Concept Embeddings]
-        F --> H{Detail Guard Conflict?}
-        G --> H
-        H -->|Negation or Number Divergence| I[Veto Edge / Scale to 0.40]
-        H -->|Verified Consistent| J[Similarity Edge Accepted]
-    end
-    
-    subgraph Cascade Clustering
-        J --> K[Average-Linkage Agglomerative Clustering]
-        K -->|Diameter Cut >= 0.50, Horizon <= 180 min| L[Coordinated Clusters & Cascades]
-    end
-    
-    subgraph Narrative & Scoring Engine
-        L --> M[Narrative Classifier Service v2]
-        M -->|Debunk Retrieval Index + Calibrated Model| N[Taxonomy Label 1-13]
-        L --> O[Scoring Service]
-        O -->|Behavioral Signals + Bayesian Shrinkage| P[Channel Coordination Score 0-100]
-        P -->|Agency Release Verification| Q[Wire Anti-Spoofing Guard]
-    end
-    
-    N --> R[Interactive Analyst Dashboard]
-    Q --> R
+flowchart LR
+    A[Public Telegram channels] --> B[Download posts]
+    B --> C[Compare posts of all channels]
+    C --> D[Shared messages]
+    D --> E[Label possible narratives]
+    E --> F[Risk score per channel]
+    E --> G[Alerts]
 ```
 
-### Stage 1: Ingestion & Text Normalisation
-Incoming messages are preprocessed by `TextNormaliser`:
-- **Unicode NFKC Normalization**: Unifies mixed Cyrillic/Latin homoglyphs (e.g. Cyrillic `а` vs Latin `a`).
-- **Diacritics & Punctuation Unification**: Maps Romanian comma and cedilla diacritics (`ș/ş`, `ț/ţ`, `î`, `â`, `ă`) to canonical representations, while preserving semantic negation tokens (*"nu"*, *"nici"*, *"не"*, *"без"*).
-- **Entity Extraction**: Strips forward attributions, URLs, and `@channel` handles into separate metadata fields.
-- **Language Identification**: Categorizes texts into Romanian (`RO`), Russian (`RU`), or bilingual Moldovan code-switched digests (`MIXED`).
-
-### Stage 2: Multi-Stage Similarity Engine
-To process thousands of posts efficiently without false mergers, `SimilarityService` executes three progressive stages:
-1. **Stage 1 (Exact SHA-256 Hash)**: $O(1)$ lookup for verbatim duplicate text.
-2. **Stage 2 (Adaptive MinHash + LSH with Verification)**:
-   - Uses **128 deterministic hash permutations** (`_MINHASH_COEFFS`) partitioned into **32 LSH bands**.
-   - Requires both an LSH band collision **and** an explicit verification check: estimated Jaccard $\ge 0.65$ **and** actual shingle Jaccard $\ge 0.65$.
-3. **Stage 3 (Dense Multilingual Embeddings with Lexicon Fallback)**:
-   - Uses `SentenceTransformerEmbedder` (`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, 384-dim L2-normalized vectors) **by default** (`SCAMGUARD_USE_DENSE_SIMILARITY_EMBEDDER=true`) with process-level singleton model and vector caching (`7.0 pairs/sec` cold, cached `O(1)` lookup), and automatically falls back to `DeterministicMultilingualEmbedder` (48-dim concept lexicon, `115.2 pairs/sec`) when disabled (`SCAMGUARD_USE_DENSE_SIMILARITY_EMBEDDER=false`).
-   - Evaluated against calibrated language-pair cosine thresholds:
-     - **RO – RO / RU – RU**: $\tau = 0.75$ (dense MiniLM) / $\tau = 0.82$ (lexicon fallback)
-     - **RO – RU (Cross-Lingual)**: $\tau = 0.50$ (dense MiniLM) / $\tau = 0.78$ (lexicon fallback)
-
-### Stage 3: Adversarial Detail Guard
-Before any similarity edge is accepted, `check_detail_conflict()` inspects the pair:
-- **Predicate Negation Inversion**: Evaluates overlapping sentence assertions ($J_{\text{assertion}} \ge 0.35$). If one asserts a predicate and the other negates it (`"nu"`, `"fără"`, `"не"`, `"нет"`, `"без"`), the edge is vetoed (`negation_conflict`).
-- **Significant Number Guard**: Strips incidental publication dates and hours (`ora 14:00`), then compares numerical quantities and percentages. If metrics diverge, the edge is rejected (`number_date_conflict`).
-
-### Stage 4: Agglomerative Clustering
-`ClusteringService` forms propagation cascades using **average-linkage agglomerative clustering** (`_cluster_messages`):
-- **Average Similarity Cut**: Merges candidate clusters only if their pairwise average similarity meets or exceeds `min_similarity_cut = 0.75`.
-- **Pairwise Diameter Constraint**: Rejects mergers if any cross-cluster pair has similarity $s < 0.50$, preventing cluster chaining.
-- **Temporal Horizon**: Constrains cascade growth to a maximum time span of 180 minutes.
-- **No Hard Message Cap**: Unlike arbitrary caps, average linkage with diameter cuts naturally recovers large campaigns (e.g. 40+ posts) while preventing drift.
-
-### Stage 5: Narrative Classification & Debunk Retrieval
-The `NarrativeClassifierService` maps messages against strategic disinformation:
-- **Leakage-Controlled Debunk Index**: The retrieval index is populated strictly from fact-check debunks (*StopFals.md*, *EUvsDisinfo*) in the **training split** only (`train.jsonl`). Unseen test and gold claims are excluded from the index.
-- **Multi-Signal Gating**: Combines normalized keyword evidence, prototype cosine alignment, debunk vector similarity, and machine-learned class probabilities. Disinformation categories require multiple corroborating signals to prevent accidental keyword collisions.
-- **Confidence Threshold Fallback**: Posts scoring below confidence threshold (default 0.55) return `category = "unknown"`.
-
-### Stage 6: Behavioral Coordination Scoring & Wire Anti-Spoofing
-The `ScoringService` evaluates channels on behavioral coordination (0–100):
-$$\text{CoordScore} = 0.45 \cdot \text{ClusterParticipation} + 0.35 \cdot \text{CopyDelay} + 0.20 \cdot \text{CoMovement}$$
-- **Bayesian Shrinkage**: Low-volume channels ($< 3$ cascades) have their scores shrunk toward the population median ($30/100$), ensuring statistical robustness.
-- **Wire Agency Discounts & Anti-Spoofing Rules**:
-  1. **Verified Syndication**: If a channel cites an accredited wire agency (*Moldpres*, *IPN*, etc.) **and** its message matches an authentic agency dispatch in the database (`verify_wire_against_releases()`), it receives a legitimate syndication discount:
-     - 55% discount on behavioral coordination score ($\times 0.45$).
-     - 45% discount on composite score ($\times 0.55$).
-  2. **Breaking News Safeguard**: If an accredited agency attribution co-occurs with an asserted narrative classification, auto-escalation to HIGH is suppressed, capping at `medium` with `"human review required"` to avoid falsely accusing breaking news reporting.
-  3. **Citation Spoofing**: If a channel writes *"conform Moldpres"* but the message fails to match any authentic agency dispatch:
-     - The syndication discount is **denied** (discount = 1.0).
-     - The score is not discounted, retaining `HIGH` risk if behavioral coordination $\ge 70$.
-     - The audit log flags: `"(unverified agency citation detected: spoofing guard active, discount denied; human review required)"`.
+Posts match when they are forwards of the same original, the same text, a lightly edited copy, or the same content in other words or another language. A text that negates the other one is not a match. The steps, the score and the tables behind them are described in [docs/data-flow.md](docs/data-flow.md), the API in [docs/api-notes.md](docs/api-notes.md).
 
 ---
 
@@ -150,6 +68,8 @@ $$\text{CoordScore} = 0.45 \cdot \text{ClusterParticipation} + 0.35 \cdot \text{
 ---
 
 ## Coordination & Similarity Pipeline Evaluation
+
+> These numbers were measured on the older engine in `backend/app/legacy/`, which the app no longer uses.
 
 The similarity and clustering stages were evaluated on the 317-pair benchmark (`ml/eval/pairs_eval.jsonl`: `129 RO-RO`, `122 RU-RU`, `66 RO-RU`) and 35 propagation cascades (`ml/eval/clusters_eval.jsonl`):
 
@@ -224,7 +144,7 @@ Evaluated via `ml/scripts/train_round2_models.py` and `ml/scripts/evaluate_step2
 2. **Effective Sample Size of `gold.jsonl` ($N = 30$ Unique Claims)**: `ml/data/processed/v1/gold.jsonl` ($N = 150$) was built in `ml/scripts/build_dataset.py:337-413` by repeating 30 hardcoded single-sentence claims 5 times (`gold_samples * 5`). Effective sample size is $N = 30$ (`gold_unique_30`).
 3. **Legacy `hard_negatives.jsonl` Contamination**: All 120 items in the original `ml/eval/hard_negatives.jsonl` also appear in `train.jsonl`, and items `71–120` are `FAKEROM` records mislabeled as Category `10` due to a `label: null` fallback (`build_dataset.py:265`). Use `ml/eval/hard_negatives_v2.jsonl` ($N = 160$, 0% overlap) with exact Clopper-Pearson intervals for false-alarm benchmarking.
 4. **CPU Fine-Tuning vs. 3-Seed GPU Fine-Tuning**: Round 1 fine-tuning of `MiniLM-L12-v2` was limited to 1 seed, 2 epochs, and 4 unfrozen layers on CPU. A self-contained 3-seed GPU fine-tuning notebook for `FacebookAI/xlm-roberta-base` and `intfloat/multilingual-e5-base` is provided in [`ml/notebooks/finetune_transformers_gpu.ipynb`](ml/notebooks/finetune_transformers_gpu.ipynb).
-5. **Channel Diversity in Local Corpus**: The local SQLite database (`backend/scamguard.db`) contains 934 posts from two public channels (`@realmorarinews` and `@wtfmoldova`). Expanding to 20+ channels via `ml/scripts/collect_more_telegram.py` is needed to cover low-support narrative classes.
+5. **Matching across languages is limited**: translated copies are only found when the sentence model is installed, and not all of them.
 6. **Language Scope & Human-in-the-Loop**: Restricted to Romanian and Russian. ScamGuard outputs probabilistic `narrative_match` and coordination signals to assist human analysts, never automated censorship or "truth/falsehood" verdicts.
 
 ---
@@ -246,22 +166,37 @@ Evaluated via `ml/scripts/train_round2_models.py` and `ml/scripts/evaluate_step2
 git clone https://github.com/mariaelenabotnari/scamguard.git
 cd scamguard
 
-# Setup Python environment
+# Backend (from backend/)
 cd backend
 python -m venv .venv
-.venv\Scripts\activate  # Windows (.venv/bin/activate on Linux/macOS)
-pip install -e ".[dev]"
-cd ..
+.venv\Scripts\activate            # .venv/bin/activate on Linux and macOS
+pip install -e ".[dev,models]"    # leave out "models" to run without labels
+uvicorn app.main:app --reload
+
+# Frontend (second terminal, from frontend/)
+npm install
+npm run dev
 ```
 
-### 2. Run Test Suite (From Repository Root)
+Before the first start:
+
+1. Copy `.env.example` to `backend/.env`. Set `SQLITE_PATH=./scamguard.db` and fill in the Telegram values ([docs/telegram-setup.md](docs/telegram-setup.md)).
+2. Put the fine-tuned model in `ml/models/transformer_v2/best`, or point `NARRATIVE_MODEL_DIR` to it. Model files are not in git. Without them messages are grouped but not labelled.
+3. Download the sentence model once, to also find reworded and translated copies:
+   `python -c "from sentence_transformers import SentenceTransformer as S; S('sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2')"`
+
+Then create an account in the app and add at least two channels. From the command line: `python -m app.cli collect --channel @name --account <username> --days 30`.
+
+**With Docker** instead: copy `.env.example` to `.env`, fill in the Telegram values, put the model in place as in step 2, then run `docker compose up -d --build`. The app opens on http://localhost:5173. The database is kept in the `backend_data` volume, so rebuilding does not erase it.
+
+### 2. Run the checks
 
 ```bash
-# Run unit, integration, and leakage-controlled tests
-backend\.venv\Scripts\pytest ml/tests/test_no_leakage.py backend/tests/test_similarity_and_clustering.py backend/tests/test_narrative_classification.py
+# from backend/
+ruff check . && mypy app tests && pytest
 
-# Run backend code linter
-backend\.venv\Scripts\ruff check backend
+# from frontend/
+npm run lint && npm test && npm run build
 ```
 
 ### 3. Reproduce Round 2 Benchmarks

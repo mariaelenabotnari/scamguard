@@ -1,0 +1,260 @@
+"""Finds shared messages, labels them, scores the channels and raises alerts."""
+
+import hashlib
+import threading
+import time
+from collections import Counter, defaultdict
+from collections.abc import Callable, Sequence
+from dataclasses import replace
+from typing import TYPE_CHECKING
+
+from app.core.logging import get_logger
+from app.db.database import DatabaseManager
+from app.dtos.group_dto import AnalysisStatusDto
+from app.repositories.analysis_repository import AnalysisRepository, GroupLabel, LabelledGroup
+from app.repositories.watchlist_repository import SqliteWatchlistRepository
+from app.services.narrative_model import BENIGN, INarrativeModel, clean_for_model
+from app.services.post_matching import (
+    Embedder,
+    Post,
+    PostGroup,
+    build_groups,
+    find_matches,
+    strip_signatures,
+)
+from app.services.risk_score import SharedMessage, score_channels
+from app.services.text_embedder import ITextEmbedder
+from app.services.time_format import display_time, to_epoch
+
+if TYPE_CHECKING:
+    import numpy as np
+
+logger = get_logger("analysis")
+
+# Bump when matching, labelling or scoring changes: stored results are then computed again.
+ENGINE_VERSION = "3"
+UNFINISHED = "unfinished"
+ANALYSED_DAYS = 60
+SCORED_DAYS = 30
+# Different wordings of one message that are given to the narrative model.
+MAX_TEXTS_PER_GROUP = 5
+_EMBED_BATCH = 256
+
+StageCallback = Callable[[str], None]
+
+
+def _hash(text: str) -> str:
+    return hashlib.sha256(" ".join(text.split()).encode()).hexdigest()
+
+
+def alert_severity(group: PostGroup) -> str:
+    channels = len({p.channel_id for p in group.posts})
+    minutes = (group.posts[-1].posted_at - group.posts[0].posted_at) / 60
+    if channels >= 4 or (channels == 3 and minutes <= 30):
+        return "high"
+    if channels == 3 or minutes <= 30:
+        return "medium"
+    return "low"
+
+
+class AnalysisService:
+    def __init__(
+        self,
+        db_manager: DatabaseManager,
+        narrative_model: INarrativeModel,
+        embedder: ITextEmbedder,
+        flag_threshold: float,
+    ) -> None:
+        self._repo = AnalysisRepository(db_manager)
+        self._channels = SqliteWatchlistRepository(db_manager)
+        self._model = narrative_model
+        self._embedder = embedder
+        self._threshold = flag_threshold
+
+    @property
+    def engine(self) -> str:
+        """Everything the stored results depend on, besides the posts themselves."""
+        return f"{ENGINE_VERSION}/{self._threshold}/{self._model.version or 'no-model'}"
+
+    def is_outdated(self) -> bool:
+        last = self._repo.last_run()
+        return last is None or last[0] != self.engine
+
+    def run(self, on_stage: StageCallback = lambda _stage: None) -> None:
+        now = int(time.time())
+        on_stage("Reading posts")
+        posts = self._repo.load_posts(now - ANALYSED_DAYS * 86_400)
+        by_channel: dict[str, list[Post]] = defaultdict(list)
+        for post in posts:
+            by_channel[post.channel_id].append(post)
+        posts = [
+            replace(post, text=text)
+            for own in by_channel.values()
+            for post, text in zip(own, strip_signatures([p.text for p in own]), strict=True)
+        ]
+
+        on_stage("Comparing the wording of posts")
+        is_second_pass_needed = len(by_channel) > 1 and self._embedder.is_available()
+        # Marked as unfinished, so a restart between the two passes runs the analysis again.
+        self._publish(
+            posts, None, now, on_stage, UNFINISHED if is_second_pass_needed else self.engine
+        )
+        if is_second_pass_needed:
+            # Slower on the first run, so the results so far are already visible.
+            on_stage("Looking for the same story in other words")
+            self._publish(posts, self._embed, now, on_stage, self.engine)
+
+    def _publish(
+        self,
+        posts: list[Post],
+        embedder: Embedder | None,
+        now: int,
+        on_stage: StageCallback,
+        engine: str,
+    ) -> None:
+        groups = build_groups(posts, find_matches(posts, embedder))
+        on_stage("Checking shared messages for narratives")
+        labels = self._label(groups)
+        labelled = [
+            LabelledGroup(group_id, group, label)
+            for group_id, group, label in zip(
+                self._repo.assign_ids(groups), groups, labels, strict=True
+            )
+        ]
+        channels = self._channels.list_channels({p.channel_id for p in posts})
+        scored_from = now - SCORED_DAYS * 86_400
+        counts = Counter({c.id: 0 for c in self._channels.list_to_collect()})
+        counts.update(p.channel_id for p in posts if p.posted_at >= scored_from and p.text.strip())
+        risks = score_channels(
+            dict(counts),
+            [_shared(g) for g in labelled if g.group.posts[0].posted_at >= scored_from],
+            {c.id: c.handle for c in channels},
+        )
+        flagged = [g for g in labelled if g.label.is_flagged]
+        self._repo.save(labelled, risks, {g.id: alert_severity(g.group) for g in flagged})
+        self._repo.record_run(engine, len(posts), len(labelled), len(flagged))
+
+    def _label(self, groups: Sequence[PostGroup]) -> list[GroupLabel]:
+        version = self._model.version
+        if version is None or not groups:
+            return [GroupLabel() for _ in groups]
+        texts_of: list[list[str]] = []
+        text_by_hash: dict[str, str] = {}
+        for group in groups:
+            distinct: dict[str, str] = {}
+            for post in group.posts:
+                if clean_for_model(post.text):
+                    distinct.setdefault(_hash(post.text), post.text)
+            chosen = dict(list(distinct.items())[:MAX_TEXTS_PER_GROUP])
+            texts_of.append(list(chosen))
+            text_by_hash.update(chosen)
+        known = self._repo.cached_labels(version, text_by_hash)
+        missing = [h for h in text_by_hash if h not in known]
+        if missing:
+            try:
+                fresh = self._model.probabilities([text_by_hash[h] for h in missing])
+            except Exception:
+                logger.exception("The narrative model could not be used")
+                return [GroupLabel() for _ in groups]
+            new = dict(zip(missing, fresh, strict=True))
+            self._repo.store_labels(version, new)
+            known.update(new)
+        return [self._combine([known[h] for h in hashes]) for hashes in texts_of]
+
+    def _combine(self, rows: list[dict[str, float]]) -> GroupLabel:
+        if not rows:  # only links or emoji: nothing that could be a narrative
+            return GroupLabel(is_flagged=False)
+        mean = {name: sum(r[name] for r in rows) / len(rows) for name in rows[0]}
+        score = 1 - mean.pop(BENIGN)
+        if score < self._threshold:
+            return GroupLabel(is_flagged=False, score=round(score, 4))
+        return GroupLabel(is_flagged=True, score=round(score, 4), narrative=max(mean, key=mean.__getitem__))
+
+    def _embed(self, texts: Sequence[str]) -> "np.ndarray":
+        import numpy as np
+
+        hashes = [_hash(t) for t in texts]
+        name = self._embedder.name
+        known = self._repo.cached_vectors(name, hashes)
+        missing = {h: t for h, t in zip(hashes, texts, strict=True) if h not in known}
+        items = list(missing.items())
+        for start in range(0, len(items), _EMBED_BATCH):
+            part = items[start : start + _EMBED_BATCH]
+            vectors = self._embedder.embed([text for _, text in part])
+            new = {h: v.astype(np.float32).tobytes() for (h, _), v in zip(part, vectors, strict=True)}
+            self._repo.store_vectors(name, new)
+            known.update(new)
+        return np.stack([np.frombuffer(known[h], dtype=np.float32) for h in hashes])
+
+
+def _shared(item: LabelledGroup) -> SharedMessage:
+    first: dict[str, int] = {}
+    for post in item.group.posts:
+        first.setdefault(post.channel_id, post.posted_at)
+    return SharedMessage(
+        first_post_at=first,
+        posts_by_channel=dict(Counter(p.channel_id for p in item.group.posts)),
+        is_flagged=item.label.is_flagged,
+        narrative=item.label.narrative,
+    )
+
+
+class AnalysisRunner:
+    """Runs one analysis at a time in the background.
+
+    A request during a run starts one more run afterwards, so new posts are never missed.
+    """
+
+    def __init__(
+        self,
+        build_service: Callable[[], AnalysisService],
+        narrative_model: INarrativeModel,
+        background: bool = True,
+    ) -> None:
+        self._build_service = build_service
+        self._model = narrative_model
+        self._background = background
+        self._lock = threading.Lock()
+        self._running = False
+        self._again = False
+        self._failed = False
+        self._stage: str | None = None
+
+    def request(self) -> None:
+        with self._lock:
+            if self._running:
+                self._again = True
+                return
+            self._running = True
+        if self._background:
+            threading.Thread(target=self._work, name="analysis", daemon=True).start()
+        else:
+            self._work()
+
+    def _work(self) -> None:
+        while True:
+            try:
+                self._build_service().run(self._set_stage)
+                self._failed = False
+            except Exception:
+                logger.exception("The analysis failed")
+                self._failed = True
+            with self._lock:
+                self._stage = None
+                if not self._again:
+                    self._running = False
+                    return
+                self._again = False
+
+    def _set_stage(self, stage: str) -> None:
+        self._stage = stage
+
+    def status(self, repo: AnalysisRepository) -> AnalysisStatusDto:
+        last = repo.last_run()
+        return AnalysisStatusDto(
+            state="running" if self._running else "idle",
+            stage=self._stage,
+            last_finished_at=display_time(to_epoch(last[1])) if last else None,
+            failed=self._failed,
+            narrative_model_installed=self._model.version is not None,
+        )

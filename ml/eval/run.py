@@ -32,10 +32,10 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.db.database import DatabaseManager
 from app.dtos.collector_dto import StoredMessageDto
-from app.services.clustering_service import ClusteringService
-from app.services.narrative_classifier_service import NarrativeClassifierService
-from app.services.scoring_service import ScoringService, detect_syndication_wire
-from app.services.similarity_service import (
+from app.legacy.clustering_service import ClusteringService
+from app.legacy.narrative_classifier_service import NarrativeClassifierService
+from app.legacy.scoring_service import ScoringService, detect_syndication_wire
+from app.legacy.similarity_service import (
     BaselineLexiconEmbedder,
     SentenceTransformerEmbedder,
     SimilarityService,
@@ -243,7 +243,7 @@ def evaluate_similarity_ablation(
             return 1.0
         sh_a = normaliser.normalise(a.raw_text).normalised_text
         sh_b = normaliser.normalise(b.raw_text).normalised_text
-        from app.services.similarity_service import build_adaptive_shingles, jaccard_similarity
+        from app.legacy.similarity_service import build_adaptive_shingles, jaccard_similarity
         j = jaccard_similarity(build_adaptive_shingles(sh_a), build_adaptive_shingles(sh_b))
         return j
 

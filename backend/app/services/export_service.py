@@ -4,57 +4,53 @@ import csv
 import io
 import json
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Protocol
 
 from app.core.errors import AppError
 from app.db.database import DatabaseManager
 from app.dtos.export_dto import (
-    AccountTier,
     ExportFormat,
     ExportQuotaDto,
     ExportReceiptDto,
     ExportScope,
 )
-from app.services.clustering_service import IClusteringService
-from app.services.scoring_service import IScoringService
+from app.services.group_service import GroupService
+from app.services.watchlist_service import WatchlistService
+
+DAILY_EXPORTS_LIMIT = 50
+MAX_ROWS_PER_EXPORT = 5000
 
 
-class IExportService(Protocol):
-    def get_quota(self, actor_key: str, role: str) -> ExportQuotaDto: ...
-
-    def trigger_export(
-        self,
-        actor_key: str,
-        role: str,
-        scope: ExportScope,
-        export_format: ExportFormat,
-    ) -> tuple[ExportReceiptDto, str]: ...
+def _csv(header: Sequence[str], rows: Sequence[Sequence[object]]) -> str:
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(header)
+    writer.writerows([_safe_cell(value) for value in row] for row in rows)
+    return output.getvalue()
 
 
-class ExportService(IExportService):
+def _safe_cell(value: object) -> object:
+    """Post text comes from strangers: stop Excel from running a cell that starts like a formula."""
+    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+        return f"'{value}"
+    return value
+
+
+class ExportService:
     """Enforces daily export rate limits and generates CSV/JSON data payloads."""
 
     def __init__(
         self,
         db_manager: DatabaseManager,
-        scoring_service: IScoringService,
-        clustering_service: IClusteringService,
+        watchlist: WatchlistService,
+        groups: GroupService,
     ) -> None:
         self._db = db_manager
-        self._scoring_service = scoring_service
-        self._clustering_service = clustering_service
+        self._watchlist = watchlist
+        self._groups = groups
 
-    def _determine_tier(self, role: str) -> AccountTier:
-        if role in ("journalist", "admin"):
-            return "verified_researcher"
-        return "new_account"
-
-    def get_quota(self, actor_key: str, role: str) -> ExportQuotaDto:
-        tier = self._determine_tier(role)
-        daily_limit = 50 if tier == "verified_researcher" else 3
-        max_rows = 5000 if tier == "verified_researcher" else 250
-
+    def get_quota(self, user_id: str) -> ExportQuotaDto:
         today_prefix = datetime.now(UTC).strftime("%Y-%m-%d")
         conn = self._db.connection
         row = conn.execute(
@@ -63,39 +59,32 @@ class ExportService(IExportService):
             FROM export_usage
             WHERE actor_key = ? AND exported_at LIKE ?
             """,
-            (actor_key, f"{today_prefix}%"),
+            (user_id, f"{today_prefix}%"),
         ).fetchone()
 
         used_today = int(row["used_today"]) if row is not None else 0
 
         return ExportQuotaDto(
-            accountTier=tier,
-            maxRowsPerExport=max_rows,
-            dailyExportsLimit=daily_limit,
+            maxRowsPerExport=MAX_ROWS_PER_EXPORT,
+            dailyExportsLimit=DAILY_EXPORTS_LIMIT,
             dailyExportsUsed=used_today,
         )
 
     def trigger_export(
         self,
-        actor_key: str,
-        role: str,
+        user_id: str,
         scope: ExportScope,
         export_format: ExportFormat,
     ) -> tuple[ExportReceiptDto, str]:
-        quota = self.get_quota(actor_key=actor_key, role=role)
+        quota = self.get_quota(user_id=user_id)
         if quota.daily_exports_used >= quota.daily_exports_limit:
-            msg = (
-                f"Daily export quota ({quota.daily_exports_limit}) "
-                f"exceeded for {quota.account_tier}."
-            )
             raise AppError(
                 code="EXPORT_QUOTA_EXCEEDED",
-                message=msg,
+                message=f"You have used all {quota.daily_exports_limit} exports for today.",
                 status_code=429,
                 details={
                     "daily_limit": quota.daily_exports_limit,
                     "daily_used": quota.daily_exports_used,
-                    "account_tier": quota.account_tier,
                 },
             )
 
@@ -103,89 +92,39 @@ class ExportService(IExportService):
         date_str = now.strftime("%Y-%m-%d")
         timestamp_str = now.strftime("%Y-%m-%d %H:%M:%S")
 
-        # Extract data according to scope
+        limit = quota.max_rows_per_export
         if scope == "channels":
-            channels = self._scoring_service.list_ranked_channels()
-            sliced_channels = channels[: quota.max_rows_per_export]
-            rows_count = len(sliced_channels)
-
-            if export_format == "json":
-                payload = json.dumps(
-                    [ch.model_dump(by_alias=True) for ch in sliced_channels],
-                    indent=2,
-                )
-            else:
-                output = io.StringIO()
-                writer = csv.writer(output)
-                writer.writerow(
-                    [
-                        "id",
-                        "handle",
-                        "title",
-                        "language",
-                        "score",
-                        "risk_band",
-                        "primary_narrative",
-                        "dominant_factor",
-                        "summary",
-                    ]
-                )
-                for ch in sliced_channels:
-                    writer.writerow(
-                        [
-                            ch.id,
-                            ch.handle,
-                            ch.title,
-                            ch.language,
-                            ch.score,
-                            ch.risk_band,
-                            ch.primary_narrative,
-                            ch.explanation.breakdown.dominant_factor,
-                            ch.explanation.summary,
-                        ]
-                    )
-                payload = output.getvalue()
+            channels = self._watchlist.list_channels(user_id)[:limit]
+            rows_count = len(channels)
+            records = [c.model_dump(by_alias=True) for c in channels]
+            table = _csv(
+                ["handle", "title", "language", "status", "risk_score", "risk_level", "posts"]
+                + ["shared_messages", "possible_narratives", "main_narrative", "explanation"],
+                [
+                    [c.handle.lstrip("@"), c.title, c.language, c.status, c.risk.score, c.risk.band]
+                    + [c.risk.posts_count, c.risk.shared_groups_count]
+                    + [c.risk.flagged_groups_count, c.risk.main_narrative or "", c.risk.summary]
+                    for c in channels
+                ],
+            )
         else:
-            clusters = self._clustering_service.list_clusters()
-            sliced_clusters = clusters[: quota.max_rows_per_export]
-            rows_count = len(sliced_clusters)
-
-            if export_format == "json":
-                payload = json.dumps(
-                    [cl.model_dump(by_alias=True) for cl in sliced_clusters],
-                    indent=2,
-                )
-            else:
-                output = io.StringIO()
-                writer = csv.writer(output)
-                writer.writerow(
-                    [
-                        "id",
-                        "headline_summary",
-                        "narrative_category",
-                        "channels_count",
-                        "messages_count",
-                        "average_similarity",
-                        "first_posted_at",
-                        "last_posted_at",
-                        "parameter_version",
-                    ]
-                )
-                for cl in sliced_clusters:
-                    writer.writerow(
-                        [
-                            cl.id,
-                            cl.headline_summary,
-                            cl.narrative_category,
-                            cl.channels_count,
-                            cl.messages_count,
-                            cl.average_similarity,
-                            cl.first_posted_at,
-                            cl.last_posted_at,
-                            cl.parameter_version,
-                        ]
-                    )
-                payload = output.getvalue()
+            groups = self._groups.list_groups(user_id)[:limit]
+            rows_count = len(groups)
+            records = [g.model_dump(by_alias=True) for g in groups]
+            table = _csv(
+                ["id", "first_posted_at", "last_posted_at", "channels", "posts", "match"]
+                + ["similarity", "label", "narrative", "label_score", "text"],
+                [
+                    [g.id, g.first_posted_at, g.last_posted_at]
+                    + [" ".join(c.handle.lstrip("@") for c in g.channels), g.posts_count, g.match_kind]
+                    + [g.average_similarity, g.label.status, g.label.narrative or ""]
+                    + [g.label.score if g.label.score is not None else "", g.text]
+                    for g in groups
+                ],
+            )
+        payload = (
+            json.dumps(records, indent=2, ensure_ascii=False) if export_format == "json" else table
+        )
 
         # Log usage
         conn = self._db.connection
@@ -198,8 +137,8 @@ class ExportService(IExportService):
             """,
             (
                 str(uuid.uuid4()),
-                actor_key,
-                quota.account_tier,
+                user_id,
+                "account",
                 scope,
                 export_format,
                 rows_count,

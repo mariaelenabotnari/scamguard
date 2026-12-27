@@ -1,25 +1,13 @@
 import type { NavItemDto, ShellSummaryDto } from '../dtos/layout.dto';
-import { httpClient, isMockMode, type IHttpClient } from '../lib/api/http-client';
-import { MOCK_SHELL_SUMMARY, PRIMARY_NAV_ITEMS } from '../mocks/layout.mock';
+import { httpClient } from '../lib/api/http-client';
 
-export interface ILayoutService {
-  getNavItems(): readonly NavItemDto[];
-  getShellSummary(): Promise<ShellSummaryDto>;
-}
+export const NAV_ITEMS: readonly NavItemDto[] = [
+  { id: 'overview', label: 'Overview', path: '/', icon: 'gauge-high' },
+  { id: 'messages', label: 'Shared messages', path: '/messages', icon: 'diagram-project' },
+  { id: 'channels', label: 'Channels', path: '/channels', icon: 'tower-broadcast' },
+  { id: 'alerts', label: 'Alerts', path: '/alerts', icon: 'bell' },
+];
 
-export class LayoutService implements ILayoutService {
-  constructor(private readonly client: IHttpClient = httpClient) {}
-
-  getNavItems(): readonly NavItemDto[] {
-    return PRIMARY_NAV_ITEMS;
-  }
-
-  async getShellSummary(): Promise<ShellSummaryDto> {
-    if (isMockMode()) {
-      return Promise.resolve(MOCK_SHELL_SUMMARY);
-    }
-    return this.client.get<ShellSummaryDto>('/meta/shell-summary');
-  }
-}
-
-export const layoutService: ILayoutService = new LayoutService();
+export const layoutService = {
+  summary: () => httpClient.get<ShellSummaryDto>('/meta/shell-summary'),
+};

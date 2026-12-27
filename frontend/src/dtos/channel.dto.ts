@@ -1,69 +1,54 @@
-import type { RiskBand, ScoreExplanationDto } from './ranking.dto';
+import type { PostGroupDto } from './group.dto';
 
 export type WatchlistStatus = 'active' | 'paused';
+/** `unknown`: nothing analysed yet, or no narrative model installed on the server. */
+export type RiskBand = 'low' | 'medium' | 'high' | 'unknown';
 
-export interface WatchlistChannelDto {
+export interface RiskPointsDto {
+  narratives: number;
+  partners: number;
+  speed: number;
+  sharedPosts: number;
+}
+
+export interface ChannelRiskDto {
+  score: number;
+  band: RiskBand;
+  summary: string;
+  points: RiskPointsDto;
+  postsCount: number;
+  sharedGroupsCount: number;
+  flaggedGroupsCount: number;
+  mainNarrative: string | null;
+}
+
+export interface FollowedChannelDto {
   id: string;
   handle: string;
   title: string;
   language: 'RO' | 'RU' | 'MIXED';
-  status: WatchlistStatus;
-  addedBy: string;
-  addedAt: string;
   subscribersCount: number;
-  score: number;
-  riskBand: RiskBand;
-  primaryNarrative: string;
-  clustersJoinedCount: number;
-  sparkline: readonly number[];
-  whyExplanation: string;
+  lastCollectedAt: string | null;
+  lastError: string | null;
+  status: WatchlistStatus;
+  addedAt: string;
+  risk: ChannelRiskDto;
+  /** Daily scores, oldest first. */
+  scoreHistory: readonly number[];
 }
 
-export interface AddWatchlistChannelInputDto {
-  handleOrUrl: string;
-  /** Optional: the real title and language are looked up on Telegram. */
-  title?: string;
-  language?: 'RO' | 'RU' | 'MIXED';
-}
-
-export interface CoMovingChannelDto {
+export interface ChannelPartnerDto {
   channelId: string;
   handle: string;
   title: string;
-  sharedClustersCount: number;
-  medianTimeDiffSeconds: number;
-  averageSimilarity: number;
+  followed: boolean;
+  sharedGroupsCount: number;
+  flaggedGroupsCount: number;
+  medianGapSeconds: number;
 }
 
-export interface ChannelJoinedClusterDto {
-  clusterId: string;
-  headlineSummary: string;
-  narrativeCategory: string;
-  postedAt: string;
-  delaySeconds: number;
-  similarityScore: number;
-}
-
-export interface ChannelScoreHistoryPointDto {
-  dateLabel: string;
-  score: number;
-}
-
-export interface ChannelDetailDto {
-  id: string;
-  handle: string;
-  title: string;
-  language: 'RO' | 'RU' | 'MIXED';
-  subscribersCount: number;
-  status: WatchlistStatus;
-  addedAt: string;
-  addedBy: string;
-  score: number;
-  riskBand: RiskBand;
-  /** Sent by the backend; false when there are too few clusters for a fair level. */
-  hasSufficientData?: boolean;
-  scoreHistory: readonly ChannelScoreHistoryPointDto[];
-  explanation: ScoreExplanationDto;
-  coMovingChannels: readonly CoMovingChannelDto[];
-  joinedClusters: readonly ChannelJoinedClusterDto[];
+export interface ChannelDetailDto extends FollowedChannelDto {
+  history: readonly { day: string; score: number }[];
+  partners: readonly ChannelPartnerDto[];
+  groups: readonly PostGroupDto[];
 }
