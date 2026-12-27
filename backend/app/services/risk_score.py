@@ -4,7 +4,7 @@ The score measures one thing: how much a channel takes part in several channels 
 possible disinformation narrative. Ordinary news that many channels copy barely counts (15 points
 at most), because sharing news is normal.
 
-    narratives   0-50  shared messages that match a narrative: full at 5 of them, if they are at
+    narratives   0-50  shared messages that match a narrative in its own wording: full at 5, if they are at
                        least a quarter of what the channel shares (a busy news channel always has
                        a few, and about a third of the labels are wrong)
     partners     0-20  the same other channel shares them again and again, full at 5 times
@@ -35,7 +35,9 @@ class SharedMessage:
 
     first_post_at: dict[str, int]  # channel id -> epoch seconds
     posts_by_channel: dict[str, int]
-    is_flagged: bool | None
+    # Channels whose own version matches a narrative; None when nothing was checked. Channels word
+    # the same story differently, and a neutral report isn't blamed for another channel's version.
+    flagged_channels: frozenset[str] | None
     narrative: str | None = None
 
 
@@ -70,7 +72,7 @@ def score_channels(
 def _score(
     channel_id: str, posts: int, shared: Sequence[SharedMessage], names: dict[str, str]
 ) -> ChannelRiskDto:
-    flagged = [m for m in shared if m.is_flagged]
+    flagged = [m for m in shared if m.flagged_channels and channel_id in m.flagged_channels]
     flagged_part = len(flagged) / len(shared) if shared else 0.0
     narratives = round(
         50
@@ -78,7 +80,9 @@ def _score(
         * sqrt(min(1.0, flagged_part / FULL_NARRATIVE_PART))
     )
 
-    partners = Counter(c for m in flagged for c in m.first_post_at if c != channel_id)
+    partners = Counter(
+        c for m in flagged for c in m.flagged_channels or () if c != channel_id
+    )
     top_partner, times = min(partners.items(), key=lambda p: (-p[1], p[0])) if partners else ("", 0)
     # Sharing one message with a channel is a coincidence; only repeats count.
     partner_points = round(20 * min(1.0, max(0, times - 1) / (FULL_PARTNER_REPEATS - 1)))
@@ -104,7 +108,7 @@ def _score(
     )
     score = narratives + partner_points + speed + shared_points
     topics = Counter(m.narrative for m in flagged if m.narrative)
-    unchecked = any(m.is_flagged is None for m in shared)
+    unchecked = any(m.flagged_channels is None for m in shared)
 
     band: RiskBand
     if not posts or unchecked:
@@ -123,17 +127,18 @@ def _score(
     elif unchecked:
         summary = (
             f"{_counted(len(shared), 'message')} also appeared in other channels. "
-            "They weren't checked for narratives because no narrative model is installed."
+            "They weren't checked for disinformation because no detection model is installed."
         )
     elif not flagged:
         summary = (
             f"{_counted(len(shared), 'message')} also appeared in other channels, "
-            "none of them matching a known disinformation narrative."
+            "none of them similar to known disinformation."
         )
     else:
         summary = (
             f"{len(flagged)} of {_counted(len(shared), 'message')} shared with other channels "
-            f"{'matches' if len(flagged) == 1 else 'match'} a possible disinformation narrative."
+            f"{'is' if len(flagged) == 1 else 'are'} possible disinformation "
+            "in this channel's wording."
         )
         if times > 1:
             summary += f" {names.get(top_partner, 'One channel')} posted {times} of them too."

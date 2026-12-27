@@ -55,7 +55,7 @@ export function ExportModal({ defaultScope }: { defaultScope: ExportScope }) {
               value={scope}
               onChange={(e) => setScope(e.target.value as ExportScope)}
               options={[
-                { value: 'groups', label: 'Shared messages' },
+                { value: 'groups', label: 'Repeated messages' },
                 { value: 'channels', label: 'Channels and risk scores' },
               ]}
             />

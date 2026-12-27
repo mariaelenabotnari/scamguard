@@ -7,19 +7,40 @@ const [channel] = API['/watchlist'];
 describe('Channels', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('shows the risk score of every channel and why', async () => {
-    renderApp('/channels');
+  it('shows every channel with its risk and its repeated messages in the period', async () => {
+    const { requests } = renderApp('/');
     const list = await screen.findByRole('list', { name: 'Your channels' });
     const rows = within(list).getAllByRole('listitem');
     expect(rows).toHaveLength(API['/watchlist'].length);
-    for (const [i, row] of rows.entries()) {
-      expect(row).toHaveTextContent(API['/watchlist'][i].risk.summary);
-    }
-    expect(within(list).getAllByText(`Medium ${channel.risk.score}`).length).toBeGreaterThan(0);
+    expect(within(rows[0]).getByText(`Medium ${channel.risk.score}`)).toBeInTheDocument();
+    expect(
+      await within(rows[0]).findByRole('link', { name: /2 repeated messages/i }),
+    ).toHaveAttribute('href', `/messages?days=7&channels=${channel.id}`);
+    fireEvent.click(screen.getByRole('radio', { name: '30 days' }));
+    await waitFor(() => expect(requests).toContain('GET /groups?days=30'));
+  });
+
+  it('downloads new posts and says how many', async () => {
+    renderApp('/', {
+      'POST /collector/run': { status: 200, body: { messagesSaved: 3, errorMessage: null } },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /get new posts/i }));
+    expect(await screen.findByText('3 new posts downloaded.')).toBeInTheDocument();
+  });
+
+  it('tells a new account what to do', async () => {
+    renderApp('/', { 'GET /watchlist': { status: 200, body: [] } });
+    expect(await screen.findByText('No channels yet')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add channel' })).toBeInTheDocument();
+  });
+
+  it.each(['/overview', '/channels', '/alerts'])('opens the start page for %s', async (path) => {
+    renderApp(path);
+    expect(await screen.findByRole('list', { name: 'Your channels' })).toBeInTheDocument();
   });
 
   it('adds a channel and shows the server message when that fails', async () => {
-    renderApp('/channels', {
+    renderApp('/', {
       'POST /watchlist': {
         status: 409,
         body: {
@@ -27,15 +48,16 @@ describe('Channels', () => {
         },
       },
     });
+    fireEvent.click(screen.getByRole('button', { name: 'Add channel' }));
     fireEvent.change(screen.getByLabelText('Telegram channel'), {
       target: { value: '@first_news' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Add channel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     expect(await screen.findByText('@first_news is already on your list.')).toBeInTheDocument();
   });
 
   it('asks before removing a channel', async () => {
-    const { requests } = renderApp('/channels', {
+    const { requests } = renderApp('/', {
       [`DELETE /watchlist/${channel.id}`]: { status: 204 },
     });
     fireEvent.click(await screen.findByRole('button', { name: `Remove ${channel.handle}` }));
@@ -60,7 +82,7 @@ describe('Channels', () => {
       Object.assign(URL, { createObjectURL: createUrl, revokeObjectURL: vi.fn() }),
     );
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-    const { requests } = renderApp('/channels', {
+    const { requests } = renderApp('/', {
       'GET /export/download': { status: 200, body: [] },
     });
     fireEvent.click(await screen.findByRole('button', { name: 'Export' }));

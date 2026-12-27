@@ -7,12 +7,23 @@ export interface SelectOption {
   disabled?: boolean;
 }
 
+export interface SelectOptionGroup {
+  label: string;
+  options: readonly SelectOption[];
+}
+
 export interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
   label?: string;
-  options: readonly SelectOption[];
+  options: readonly (SelectOption | SelectOptionGroup)[];
   hint?: string;
   error?: string;
 }
+
+const renderOption = (option: SelectOption) => (
+  <option key={option.value} value={option.value} disabled={option.disabled}>
+    {option.label}
+  </option>
+);
 
 export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
   ({ label, options, hint, error, className = '', id, ...rest }, ref) => {
@@ -36,11 +47,15 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
             } ${className}`}
             {...rest}
           >
-            {options.map((opt) => (
-              <option key={opt.value} value={opt.value} disabled={opt.disabled}>
-                {opt.label}
-              </option>
-            ))}
+            {options.map((option) =>
+              'options' in option ? (
+                <optgroup key={option.label} label={option.label}>
+                  {option.options.map(renderOption)}
+                </optgroup>
+              ) : (
+                renderOption(option)
+              ),
+            )}
           </select>
           <span className="pointer-events-none absolute right-3 text-ink-muted">
             <Icon name="chevron-down" className="text-xs" />

@@ -39,8 +39,9 @@ NEAR_CONTAINMENT = 0.70
 NEAR_MIN_LENGTH_RATIO = 0.30
 
 REWORDED_MIN_WORDS = 8
-# Chosen on real posts: around 0.90 pairs are the same story, below 0.88 often only the topic is.
-REWORDED_COSINE = 0.90
+# For the model in text_embedder.py; another model needs another value. On 270 pairs of
+# real posts (judged by an AI assistant), 98% above it are the same story; it finds about 6 in 10.
+REWORDED_COSINE = 0.83
 # Average similarity that every pair of posts in a group has to keep.
 GROUP_MIN_AVERAGE = 0.55
 
@@ -134,9 +135,12 @@ def _meaning_flipped(a: list[str], b: list[str]) -> bool:
     return False
 
 
-def _wording_match(a: _Prepared, b: _Prepared, shared: int) -> Match | None:
-    if a.words == b.words:
-        return Match(a.post.id, b.post.id, "exact", 1.0)
+def _says_the_opposite(a: _Prepared, b: _Prepared) -> bool:
+    return a.negations != b.negations and _meaning_flipped(a.words, b.words)
+
+
+def _wording_similarity(a: _Prepared, b: _Prepared, shared: int) -> float | None:
+    """How much wording two posts share, or None when it is too little to be a copy."""
     small, large = sorted((len(a.shingles), len(b.shingles)))
     if not small:
         return None
@@ -145,11 +149,16 @@ def _wording_match(a: _Prepared, b: _Prepared, shared: int) -> Match | None:
     is_near = jaccard >= NEAR_JACCARD or (
         containment >= NEAR_CONTAINMENT and small / large >= NEAR_MIN_LENGTH_RATIO
     )
-    if not is_near or _numbers_conflict(a, b):
+    return max(jaccard, containment) if is_near else None
+
+
+def _wording_match(a: _Prepared, b: _Prepared, shared: int) -> Match | None:
+    if a.words == b.words:
+        return Match(a.post.id, b.post.id, "exact", 1.0)
+    similarity = _wording_similarity(a, b, shared)
+    if similarity is None or _numbers_conflict(a, b) or _says_the_opposite(a, b):
         return None
-    if a.negations != b.negations and _meaning_flipped(a.words, b.words):
-        return None
-    return Match(a.post.id, b.post.id, "near", round(min(0.99, max(jaccard, containment)), 4))
+    return Match(a.post.id, b.post.id, "near", round(min(0.99, similarity), 4))
 
 
 def _pair(a: str, b: str) -> tuple[str, str]:
@@ -220,6 +229,11 @@ def _reworded_matches(items: list[_Prepared], embedder: Embedder) -> list[Match]
         for offset in np.nonzero(cosines >= REWORDED_COSINE)[0]:
             a, b = items[i], items[i + 1 + int(offset)]
             if a.post.channel_id == b.post.channel_id or _numbers_conflict(a, b):
+                continue
+            # Language models see "will" and "will not" as nearly the same sentence.
+            if _wording_similarity(
+                a, b, len(a.shingles & b.shingles)
+            ) is not None and _says_the_opposite(a, b):
                 continue
             matches.append(
                 Match(a.post.id, b.post.id, "reworded", round(min(0.99, float(cosines[offset])), 4))

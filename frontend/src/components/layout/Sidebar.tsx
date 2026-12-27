@@ -1,6 +1,6 @@
 import { NavLink } from 'react-router-dom';
 import type { NavItemDto } from '../../dtos/layout.dto';
-import { Icon } from '../ui';
+import { Icon, Logo } from '../ui';
 
 export interface SidebarProps {
   items: readonly NavItemDto[];
@@ -37,20 +37,9 @@ export function Sidebar({
       {/* Top Brand Emblem & Navigation */}
       <div className="space-y-8">
         <div className="flex flex-col items-center text-center">
-          <div aria-hidden="true" className="flex h-11 w-14 items-center justify-center">
-            <svg
-              viewBox="0 0 64 44"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              className="h-9 w-12"
-            >
-              <path d="M6 38L20 6L30 28L23 38H6Z" fill="#2D317A" />
-              <path d="M25 38L39 6L58 38H45L39 24L32 38H25Z" fill="#474B9E" />
-              <path d="M17 26L23 14L29 26H17Z" fill="#6C72C9" />
-            </svg>
-          </div>
+          <Logo />
           {!isCollapsed ? (
-            <span className="mt-1 text-sm font-extrabold tracking-tight text-ink-primary">
+            <span className="mt-2 text-sm font-extrabold tracking-tight text-ink-primary">
               ScamGuard
             </span>
           ) : null}
@@ -89,12 +78,6 @@ export function Sidebar({
                     </span>
                     {!isCollapsed ? <span className="truncate">{item.label}</span> : null}
                   </div>
-
-                  {!isCollapsed && item.badgeCount && item.badgeCount > 0 ? (
-                    <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-status-dangerText px-1.5 text-[10px] font-bold text-white shadow-xs">
-                      {item.badgeCount}
-                    </span>
-                  ) : null}
                 </>
               )}
             </NavLink>

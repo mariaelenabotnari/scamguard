@@ -1,4 +1,4 @@
-import type { MatchKind, NarrativeLabelDto } from '../../dtos/group.dto';
+import type { MatchKind, NarrativeLabelDto, PostGroupDto } from '../../dtos/group.dto';
 
 export const MATCH_TEXT: Record<MatchKind, { label: string; explanation: string }> = {
   forward: {
@@ -24,10 +24,14 @@ export function formatDuration(seconds: number): string {
 }
 
 export function labelText(label: NarrativeLabelDto): string {
-  if (label.status === 'possible_narrative') return `Possible narrative: ${label.narrative}`;
-  return label.status === 'no_narrative' ? 'No known narrative' : 'Not checked';
+  if (label.status === 'possible_narrative') return `Possible disinformation: ${label.narrative}`;
+  return label.status === 'no_narrative' ? 'Nothing suspicious found' : 'Not checked';
 }
 
 export function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+export function isFlagged(group: PostGroupDto): boolean {
+  return group.label.status === 'possible_narrative';
 }

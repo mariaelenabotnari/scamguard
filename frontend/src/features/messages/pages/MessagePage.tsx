@@ -88,7 +88,7 @@ export function MessagePage() {
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-muted hover:text-brand-700"
         >
           <Icon name="chevron-left" className="text-[10px]" />
-          Shared messages
+          Repeated messages
         </Link>
         <QueryState query={group} what="this message">
           {(data) => (

@@ -13,7 +13,10 @@ export interface ChannelTimelineProps {
 export function ChannelTimeline({ channels, limit = channels.length }: ChannelTimelineProps) {
   const hidden = channels.length - limit;
   return (
-    <ol aria-label="Who posted it, in order" className="ml-1.5 border-l-2 border-brand-100">
+    <ol
+      aria-label="Who posted it, in order"
+      className="ml-1.5 self-start border-l-2 border-brand-100"
+    >
       {channels.slice(0, limit).map((channel, index) => (
         <li
           key={channel.channelId}

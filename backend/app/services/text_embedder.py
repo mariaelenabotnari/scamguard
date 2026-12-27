@@ -11,7 +11,7 @@ if TYPE_CHECKING:
 
 logger = get_logger("text_embedder")
 
-MODEL_NAME = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+MODEL_NAME = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"
 
 
 class ITextEmbedder(Protocol):

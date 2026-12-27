@@ -26,7 +26,7 @@ describe('StyleguidePage (/styleguide)', () => {
 
     // Table & EmptyState
     expect(screen.getByText('@moldova_news_pulse')).toBeInTheDocument();
-    expect(screen.getByText(/no coordinated clusters in window/i)).toBeInTheDocument();
+    expect(screen.getByText(/no repeated messages in window/i)).toBeInTheDocument();
 
     // Tabs switching
     const tab30d = screen.getByRole('tab', { name: '30d' });
@@ -35,9 +35,7 @@ describe('StyleguidePage (/styleguide)', () => {
 
     // Modal opening and closing
     fireEvent.click(screen.getByRole('button', { name: /open evidence modal/i }));
-    expect(
-      screen.getByRole('dialog', { name: /cluster coordination evidence/i }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /repeated message evidence/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /confirm review/i }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

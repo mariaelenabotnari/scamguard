@@ -23,6 +23,8 @@ class GroupLabel:
     is_flagged: bool | None = None
     score: float | None = None
     narrative: str | None = None
+    # Ids of the posts whose own wording matches a narrative.
+    flagged_posts: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -290,6 +292,13 @@ class AnalysisRepository:
         with self._conn as conn:
             conn.execute(
                 "INSERT OR IGNORE INTO dismissed_alerts VALUES (?, ?)", (user_id, alert_id)
+            )
+
+    def dismiss_alerts(self, user_id: str, alert_ids: Iterable[str]) -> None:
+        with self._conn as conn:
+            conn.executemany(
+                "INSERT OR IGNORE INTO dismissed_alerts VALUES (?, ?)",
+                [(user_id, alert_id) for alert_id in alert_ids],
             )
 
     def iter_messages(self, user_id: str) -> Iterable[sqlite3.Row]:

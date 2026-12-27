@@ -28,6 +28,7 @@ export const groupService = {
   alerts: () => httpClient.get<readonly AlertDto[]>('/alerts'),
   dismissAlert: (id: string) =>
     httpClient.post<object, void>(`/alerts/${encodeURIComponent(id)}/dismiss`, {}),
+  dismissAllAlerts: () => httpClient.post<object, void>('/alerts/dismiss-all', {}),
   status: () => httpClient.get<AnalysisStatusDto>('/analysis/status'),
   search: (query: string) =>
     httpClient.get<SearchResultsDto>(`/search?q=${encodeURIComponent(query)}`),

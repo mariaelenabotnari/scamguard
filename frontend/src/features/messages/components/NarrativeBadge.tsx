@@ -4,9 +4,10 @@ import { labelText } from '../wording';
 
 const TITLES: Record<NarrativeLabelDto['status'], string> = {
   possible_narrative:
-    'The model found it similar to known disinformation narratives. It is right about two times out of three, so check it yourself.',
-  no_narrative: 'The model found no similarity to known disinformation narratives.',
-  not_checked: 'No narrative model is installed on the server.',
+    'The model found it similar to known disinformation. It is right about two times out of three, so check it yourself.',
+  no_narrative:
+    'The model found no similarity to known disinformation. That does not prove the message is true.',
+  not_checked: 'No detection model is installed on the server.',
 };
 
 export function NarrativeBadge({ label }: { label: NarrativeLabelDto }) {

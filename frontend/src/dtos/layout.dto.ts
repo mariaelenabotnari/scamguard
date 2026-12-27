@@ -5,7 +5,6 @@ export interface NavItemDto {
   label: string;
   path: string;
   icon: IconName;
-  badgeCount?: number;
 }
 
 export interface ShellSummaryDto {

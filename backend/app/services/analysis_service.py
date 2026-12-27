@@ -32,12 +32,10 @@ if TYPE_CHECKING:
 logger = get_logger("analysis")
 
 # Bump when matching, labelling or scoring changes: stored results are then computed again.
-ENGINE_VERSION = "3"
+ENGINE_VERSION = "5"
 UNFINISHED = "unfinished"
 ANALYSED_DAYS = 60
 SCORED_DAYS = 30
-# Different wordings of one message that are given to the narrative model.
-MAX_TEXTS_PER_GROUP = 5
 _EMBED_BATCH = 256
 
 StageCallback = Callable[[str], None]
@@ -113,7 +111,7 @@ class AnalysisService:
         engine: str,
     ) -> None:
         groups = build_groups(posts, find_matches(posts, embedder))
-        on_stage("Checking shared messages for narratives")
+        on_stage("Checking repeated messages for disinformation")
         labels = self._label(groups)
         labelled = [
             LabelledGroup(group_id, group, label)
@@ -138,16 +136,12 @@ class AnalysisService:
         version = self._model.version
         if version is None or not groups:
             return [GroupLabel() for _ in groups]
-        texts_of: list[list[str]] = []
+        texts_of: list[dict[str, str]] = []  # post id -> hash of its text, per group
         text_by_hash: dict[str, str] = {}
         for group in groups:
-            distinct: dict[str, str] = {}
-            for post in group.posts:
-                if clean_for_model(post.text):
-                    distinct.setdefault(_hash(post.text), post.text)
-            chosen = dict(list(distinct.items())[:MAX_TEXTS_PER_GROUP])
-            texts_of.append(list(chosen))
-            text_by_hash.update(chosen)
+            texts = {p.id: p.text for p in group.posts if clean_for_model(p.text)}
+            texts_of.append({post_id: _hash(text) for post_id, text in texts.items()})
+            text_by_hash.update((_hash(text), text) for text in texts.values())
         known = self._repo.cached_labels(version, text_by_hash)
         missing = [h for h in text_by_hash if h not in known]
         if missing:
@@ -159,16 +153,30 @@ class AnalysisService:
             new = dict(zip(missing, fresh, strict=True))
             self._repo.store_labels(version, new)
             known.update(new)
-        return [self._combine([known[h] for h in hashes]) for hashes in texts_of]
+        return [
+            self._combine({post_id: known[h] for post_id, h in hashes.items()})
+            for hashes in texts_of
+        ]
 
-    def _combine(self, rows: list[dict[str, float]]) -> GroupLabel:
+    def _combine(self, label_of: dict[str, dict[str, float]]) -> GroupLabel:
+        """The label of the message is the average over its different wordings."""
+        rows = list({id(row): row for row in label_of.values()}.values())
         if not rows:  # only links or emoji: nothing that could be a narrative
             return GroupLabel(is_flagged=False)
         mean = {name: sum(r[name] for r in rows) / len(rows) for name in rows[0]}
         score = 1 - mean.pop(BENIGN)
         if score < self._threshold:
             return GroupLabel(is_flagged=False, score=round(score, 4))
-        return GroupLabel(is_flagged=True, score=round(score, 4), narrative=max(mean, key=mean.__getitem__))
+        return GroupLabel(
+            is_flagged=True,
+            score=round(score, 4),
+            narrative=max(mean, key=mean.__getitem__),
+            flagged_posts=frozenset(
+                post_id
+                for post_id, row in label_of.items()
+                if 1 - row[BENIGN] >= self._threshold
+            ),
+        )
 
     def _embed(self, texts: Sequence[str]) -> "np.ndarray":
         import numpy as np
@@ -194,7 +202,13 @@ def _shared(item: LabelledGroup) -> SharedMessage:
     return SharedMessage(
         first_post_at=first,
         posts_by_channel=dict(Counter(p.channel_id for p in item.group.posts)),
-        is_flagged=item.label.is_flagged,
+        flagged_channels=(
+            None
+            if item.label.is_flagged is None
+            else frozenset(
+                p.channel_id for p in item.group.posts if p.id in item.label.flagged_posts
+            )
+        ),
         narrative=item.label.narrative,
     )
 

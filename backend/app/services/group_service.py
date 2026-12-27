@@ -21,8 +21,6 @@ from app.services.narrative_model import NARRATIVE_NAMES, narrative_name
 from app.services.text_diff import word_diff
 from app.services.time_format import display_time
 
-_SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
-
 
 def fold(text: str) -> str:
     """For searching: ignores case and Romanian diacritics."""
@@ -110,7 +108,7 @@ class GroupService:
         )
 
     def list_alerts(self, user_id: str, severity: str | None = None) -> list[AlertDto]:
-        """Newest message first; the most severe first within one day."""
+        """Newest message first."""
         groups = {g.id: g for g in self.list_groups(user_id, flagged_only=True)}
         alerts = [
             AlertDto(
@@ -123,8 +121,6 @@ class GroupService:
             if str(r["group_id"]) in groups and severity in (None, r["severity"])
         ]
         alerts.sort(key=lambda a: a.group.last_posted_at, reverse=True)
-        alerts.sort(key=lambda a: _SEVERITY_ORDER[a.severity])
-        alerts.sort(key=lambda a: a.group.last_posted_at[:10], reverse=True)
         return alerts
 
     def count_alerts(self, user_id: str) -> int:
@@ -136,6 +132,9 @@ class GroupService:
                 code="ALERT_NOT_FOUND", message="This alert doesn't exist.", status_code=404
             )
         self._repo.dismiss_alert(user_id, alert_id)
+
+    def dismiss_all_alerts(self, user_id: str) -> None:
+        self._repo.dismiss_alerts(user_id, [str(r["id"]) for r in self._repo.alert_rows(user_id)])
 
     @staticmethod
     def narratives() -> dict[str, str]:
