@@ -4,6 +4,7 @@ import { LoginPage } from '../features/auth/pages/LoginPage';
 import { RegisterPage } from '../features/auth/pages/RegisterPage';
 import { ChannelDetailPage } from '../features/channels/pages/ChannelDetailPage';
 import { ChannelsPage } from '../features/channels/pages/ChannelsPage';
+import { SuggestionsPage } from '../features/channels/pages/SuggestionsPage';
 import { MessagePage } from '../features/messages/pages/MessagePage';
 import { MessagesPage } from '../features/messages/pages/MessagesPage';
 import { NotFoundPage } from '../features/misc/pages/NotFoundPage';
@@ -26,6 +27,7 @@ export function AppRoutes() {
         <Route path="/channels/:channelId" element={<ChannelDetailPage />} />
         <Route path="/messages" element={<MessagesPage />} />
         <Route path="/messages/:groupId" element={<MessagePage />} />
+        <Route path="/suggestions" element={<SuggestionsPage />} />
         <Route path="/search" element={<SearchPage />} />
         <Route path="/styleguide" element={<StyleguidePage />} />
         <Route path="*" element={<NotFoundPage />} />

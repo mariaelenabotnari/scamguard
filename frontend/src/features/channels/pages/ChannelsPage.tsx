@@ -14,7 +14,6 @@ import { isFlagged, plural } from '../../messages/wording';
 import { AddChannelModal } from '../components/AddChannelModal';
 import { ChannelRow } from '../components/ChannelRow';
 import { CollectButton } from '../components/CollectButton';
-import { SuggestedChannels } from '../components/SuggestedChannels';
 
 function countByChannel(groups: readonly PostGroupDto[]) {
   const counts = new Map<string, { total: number; flagged: number }>();
@@ -103,7 +102,6 @@ export function ChannelsPage() {
                       ))}
                   </ul>
                 </Card>
-                <SuggestedChannels days={days} />
                 <p className="text-xs text-ink-muted">
                   The risk score always covers the last 30 days. Open a channel to see what it is
                   made of.
