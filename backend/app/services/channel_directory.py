@@ -1,7 +1,7 @@
-"""Popular Moldovan Telegram channels, used to suggest channels that post the same messages.
+"""Popular Telegram channels, used to suggest channels that post the same messages.
 
-The list mixes ordinary news outlets, local news, politicians, public institutions and anonymous
-pages. Being on it says nothing about a channel. A note only records that a published report named
+Most are Moldovan: news outlets, local news, politicians, public institutions and anonymous pages.
+A few are large Russian and Ukrainian channels whose posts are often repeated in Moldova. Being on it says nothing about a channel. A note only records that a published report named
 the channel, with a link so people can judge for themselves. Edit the list freely: handles that
 stop working are skipped.
 """
@@ -32,6 +32,22 @@ _DFR = (
 _IN = (
     "Named in a disinformation report by InsightNews, 2025",
     "https://insightnews.media/how-kremlin-propaganda-is-engineering-moldovas-vote-study-of-key-narratives-targeting-2025-elections/",
+)
+_DFR24 = (
+    "Named in a disinformation report by DFRLab, 2024",
+    "https://dfrlab.org/2024/04/12/moldova-digital-crosshairs-pro-russian-telegram-channels/",
+)
+_SBU = (
+    "Named by Ukraine's security service as run from Russia, reported by IMI, 2022",
+    "https://imi.org.ua/en/news/sbu-named-telegram-channels-coordinated-by-russia-s-special-services-i44524",
+)
+_RFJ = (
+    "Named in a US government notice about election interference",
+    "https://rewardsforjustice.net/rewards/rybar/",
+)
+_EU = (
+    "Its author is on the EU sanctions list for information manipulation, 2026",
+    "https://kyivindependent.com/eu-sanctions-kremlin-troll-factory-hacker-group-in-new-push-against-russian-hybrid-activities-2/",
 )
 
 CHANNELS: tuple[DirectoryChannel, ...] = (
@@ -134,4 +150,25 @@ CHANNELS: tuple[DirectoryChannel, ...] = (
     DirectoryChannel("@tokanamd", "Commentary and anonymous"),
     DirectoryChannel("@moldovaelections", "Commentary and anonymous"),
     DirectoryChannel("@romania_ru", "Commentary and anonymous"),
+    DirectoryChannel("@md_news24", "Commentary and anonymous"),
+    DirectoryChannel("@mr_buimistr", "Commentary and anonymous"),
+    DirectoryChannel("@gabrielcalin", "Commentary and anonymous", *_OM),
+    DirectoryChannel("@mdprotest", "Commentary and anonymous"),
+    DirectoryChannel("@kotletipmr", "Commentary and anonymous"),
+    DirectoryChannel("@pandorapmr", "Commentary and anonymous", *_DFR24),
+    DirectoryChannel("@pravdagagauzia", "Local and regional", *_DFR24),
+    DirectoryChannel("@novostipmrcom", "Local and regional"),
+    DirectoryChannel("@mir24moldova", "News"),
+    # Large channels from outside Moldova come after the Moldovan ones
+    DirectoryChannel("@cis91", "Russian and Ukrainian"),
+    DirectoryChannel("@sputniklive", "Russian and Ukrainian"),
+    DirectoryChannel("@legitimniy", "Russian and Ukrainian", *_SBU),
+    DirectoryChannel("@rezident_ua", "Russian and Ukrainian", *_SBU),
+    DirectoryChannel("@spletnicca", "Russian and Ukrainian", *_SBU),
+    DirectoryChannel("@rybar", "Russian and Ukrainian", *_RFJ),
+    DirectoryChannel("@yurasumy", "Russian and Ukrainian", *_EU),
+    DirectoryChannel("@asupersharij", "Russian and Ukrainian"),
+    DirectoryChannel("@tsargradtv", "Russian and Ukrainian"),
+    DirectoryChannel("@rt_russian", "Russian and Ukrainian"),
+    DirectoryChannel("@solovievlive", "Russian and Ukrainian"),
 )

@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     telegram_phone: str | None = None
     telegram_session_path: str = "./sessions/scamguard_collector"
     collection_interval_minutes: int = 10
-    # Also download a built-in list of Moldovan channels, to suggest the ones that post the same
+    # Also download a built-in list of popular channels, to suggest the ones that post the same
     # messages as yours. The first download of a channel goes back this many days.
     suggested_channels: bool = True
     suggested_channels_days: int = Field(default=14, ge=1, le=60)
