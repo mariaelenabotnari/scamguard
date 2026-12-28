@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import os
 import shutil
 import sys
@@ -26,6 +27,9 @@ from labels_io import (
     append_jsonl,
     read_jsonl,
 )
+
+# Looking up a channel by name is what Telegram limits most, so every name is looked up only once.
+KNOWN_CHANNELS = RAW.parent / ".known_channels.json"
 
 QUERIES: dict[int, list[str]] = {
     2: ["мигранты Евросоюз", "земли иностранцам", "диктат Брюсселя"],
@@ -52,7 +56,7 @@ QUERIES: dict[int, list[str]] = {
 
 async def collect(channels: list[tuple[str, str]], topics: list[int], per_query: int, pause: float) -> None:
     from telethon import TelegramClient, errors
-    from telethon.tl.types import Channel
+    from telethon.tl.types import InputPeerChannel
 
     tmp = RAW.parent / f".topics_session_{os.getpid()}"
     shutil.copyfile(f"{DEFAULT_SESSION}.session", f"{tmp}.session")  # never share the app's own session file
@@ -61,6 +65,15 @@ async def collect(channels: list[tuple[str, str]], topics: list[int], per_query:
     await client.connect()
     if not await client.is_user_authorized():
         sys.exit("The Telegram session is not logged in.")
+    known = json.loads(KNOWN_CHANNELS.read_text()) if KNOWN_CHANNELS.exists() else {}
+
+    async def find(name: str) -> InputPeerChannel | None:
+        if name not in known:
+            peer = await client.get_input_entity(name)  # asks Telegram only when the session doesn't know it
+            known[name] = [peer.channel_id, peer.access_hash] if isinstance(peer, InputPeerChannel) else None
+            KNOWN_CHANNELS.write_text(json.dumps(known))
+        return InputPeerChannel(*known[name]) if known[name] else None
+
     try:
         for handle, group in channels:
             name = handle.lower()
@@ -70,15 +83,15 @@ async def collect(channels: list[tuple[str, str]], topics: list[int], per_query:
             out = RAW / f"{name}.jsonl"
             have = {p["message_id"] for p in read_jsonl(out)}
             try:
-                entity = await client.get_entity(handle)
-                if not (isinstance(entity, Channel) and entity.broadcast and entity.username):
+                entity = await find(name)
+                if entity is None:
                     continue
                 new: dict[int, int] = {}
                 for topic in topics:
                     for query in QUERIES[topic]:
                         async for m in client.iter_messages(entity, search=query, limit=per_query):
                             text = (m.message or "").strip()
-                            if len(text) < 40 or m.id in have:
+                            if not m.post or len(text) < 40 or m.id in have:
                                 continue
                             have.add(m.id)
                             new[topic] = new.get(topic, 0) + 1
