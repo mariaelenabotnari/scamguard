@@ -3,6 +3,7 @@
 Telegram and the two language models are replaced by small stand-ins; everything else is real.
 """
 
+import re
 import time
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -20,6 +21,7 @@ from app.core.security import LoginRateLimiter, PasswordHasher, TokenManager
 from app.db.database import DatabaseManager, get_database_manager
 from app.dtos.collector_dto import RawTelegramPostDto
 from app.main import create_app
+from app.repositories.email_code_repository import SqliteEmailCodeRepository
 from app.repositories.message_repository import SqliteMessageRepository
 from app.repositories.user_repository import SqliteUserRepository
 from app.repositories.watchlist_repository import SqliteWatchlistRepository
@@ -28,6 +30,8 @@ from app.services.auth_service import AuthService
 from app.services.channel_directory import DirectoryChannel
 from app.services.collector_service import TelegramCollectorService
 from app.services.directory_service import DirectoryRunner
+from app.services.email_code_service import EmailCodeService
+from app.services.email_sender import IEmailSender
 from app.services.telegram_client import FakeTelegramClientAdapter
 from app.services.text_normaliser import TextNormaliser
 
@@ -35,16 +39,37 @@ TEST_SECRET = "test-only-signing-key-that-is-long-enough"
 PASSWORD = "Str0ng-pass-phrase"
 
 
+class Outbox:
+    """Keeps emails instead of sending them."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str]] = []
+
+    def send(self, to: str, subject: str, text: str) -> None:
+        self.sent.append((to, text))
+
+    def last_code(self) -> str:
+        found = re.search(r"\b\d{6}\b", self.sent[-1][1])
+        assert found is not None
+        return found.group()
+
+
 def build_auth_service(
-    db_manager: DatabaseManager | None = None, rate_limiter: LoginRateLimiter | None = None
+    db_manager: DatabaseManager | None = None,
+    rate_limiter: LoginRateLimiter | None = None,
+    email_sender: IEmailSender | None = None,
 ) -> AuthService:
     db = db_manager or DatabaseManager(":memory:")
     hasher = PasswordHasher(iterations=1_000)
+    tokens = TokenManager(secret_key=TEST_SECRET)
     return AuthService(
         user_repo=SqliteUserRepository(db_manager=db, hasher=hasher),
         hasher=hasher,
-        token_manager=TokenManager(secret_key=TEST_SECRET),
+        token_manager=tokens,
         rate_limiter=rate_limiter or LoginRateLimiter(),
+        email_codes=EmailCodeService(
+            SqliteEmailCodeRepository(db), email_sender or Outbox(), tokens
+        ),
     )
 
 
@@ -104,7 +129,8 @@ def post(channel: str, number: int, text: str, minutes_ago: float = 60) -> RawTe
 class ApiHarness:
     def __init__(self) -> None:
         self.db = DatabaseManager(":memory:")
-        self.auth = build_auth_service(self.db)
+        self.outbox = Outbox()
+        self.auth = build_auth_service(self.db, email_sender=self.outbox)
         self.telegram_posts: dict[str, list[RawTelegramPostDto]] = {}
         self.telegram = FakeTelegramClientAdapter(channel_posts=self.telegram_posts)
         self.model = FakeNarrativeModel()
@@ -143,8 +169,20 @@ class ApiHarness:
             "/api/v1/auth/register",
             json={"email": f"{username}@example.com", "username": username, "password": PASSWORD},
         )
-        assert response.status_code == 201, response.text
-        return {"Authorization": f"Bearer {response.json()['accessToken']}"}
+        assert response.status_code == 202, response.text
+        return {"Authorization": f"Bearer {self.enter_code(response.json())['access']}"}
+
+    def enter_code(self, challenge: dict[str, str]) -> dict[str, str]:
+        """Finishes a login or registration with the code from the email."""
+        response = self.client.post(
+            "/api/v1/auth/code/verify",
+            json={"challengeId": challenge["challengeId"], "code": self.outbox.last_code()},
+        )
+        assert response.status_code == 200, response.text
+        return {
+            "access": response.json()["accessToken"],
+            "refresh": response.cookies["scamguard_refresh"],
+        }
 
     def publish(self, *posts: RawTelegramPostDto) -> None:
         """Makes the posts available on the stand-in for Telegram."""

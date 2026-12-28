@@ -1,7 +1,8 @@
-"""Accounts (email, username, password) and JWT login sessions."""
+"""Accounts (email, username, password, code by email) and JWT login sessions."""
 
 import secrets
 import time
+from dataclasses import dataclass
 from typing import Protocol
 
 from app.core.errors import AppError
@@ -10,31 +11,52 @@ from app.core.security import (
     LoginRateLimiter,
     PasswordHasher,
     TokenManager,
+    TokenType,
     normalise_email,
     password_problem,
 )
-from app.dtos.auth_dto import AuthSessionDto, AuthUserDto, LoginInputDto, RegisterInputDto
+from app.dtos.auth_dto import (
+    AuthSessionDto,
+    AuthUserDto,
+    CodeChallengeDto,
+    LoginInputDto,
+    RegisterInputDto,
+    VerifyCodeInputDto,
+)
 from app.repositories.user_repository import (
     IUserRepository,
     StoredSessionRecord,
     StoredUserRecord,
 )
+from app.services.email_code_service import EmailCodeService, NewAccount
 
 # Two browser tabs can refresh at the same moment; the loser may still use the token that was
 # replaced this many seconds ago. Later reuse means the token leaked, and ends the session.
 REFRESH_REUSE_GRACE_SECONDS = 30
 
 
+@dataclass(frozen=True)
+class IssuedSession:
+    session: AuthSessionDto
+    refresh_token: str
+
+
 class IAuthService(Protocol):
-    def register(self, payload: RegisterInputDto) -> AuthSessionDto: ...
-    def login(self, payload: LoginInputDto) -> AuthSessionDto: ...
-    def refresh(self, refresh_token: str) -> AuthSessionDto: ...
-    def logout(self, access_token: str | None) -> None: ...
+    def register(self, payload: RegisterInputDto) -> CodeChallengeDto: ...
+    def login(self, payload: LoginInputDto) -> CodeChallengeDto: ...
+    def resend_code(self, challenge_id: str) -> CodeChallengeDto: ...
+    def verify_code(self, payload: VerifyCodeInputDto) -> IssuedSession: ...
+    def refresh(self, refresh_token: str | None) -> IssuedSession: ...
+    def logout(self, access_token: str | None, refresh_token: str | None = None) -> None: ...
     def require_user(self, access_token: str | None) -> AuthUserDto: ...
 
 
 class AuthService:
-    """Registers accounts, checks passwords, and issues, rotates and revokes JWT sessions."""
+    """Registers accounts, checks passwords, and issues, rotates and revokes JWT sessions.
+
+    Registering and logging in only send a code by email. `verify_code` is the one place where a
+    session starts.
+    """
 
     def __init__(
         self,
@@ -42,6 +64,7 @@ class AuthService:
         hasher: PasswordHasher,
         token_manager: TokenManager,
         rate_limiter: LoginRateLimiter,
+        email_codes: EmailCodeService,
         access_ttl_seconds: int = 30 * 60,
         refresh_ttl_seconds: int = 7 * 86_400,
     ) -> None:
@@ -49,10 +72,11 @@ class AuthService:
         self._hasher = hasher
         self._tokens = token_manager
         self._rate_limiter = rate_limiter
+        self._codes = email_codes
         self._access_ttl = access_ttl_seconds
         self._refresh_ttl = refresh_ttl_seconds
 
-    def register(self, payload: RegisterInputDto) -> AuthSessionDto:
+    def register(self, payload: RegisterInputDto) -> CodeChallengeDto:
         email = normalise_email(payload.email)
         username = payload.username.strip()
 
@@ -70,16 +94,35 @@ class AuthService:
             )
 
         self._raise_if_taken(email, username)
+        password_hash = self._hasher.hash_password(payload.password)
+        return self._codes.start(email, new_account=NewAccount(username, password_hash))
+
+    def resend_code(self, challenge_id: str) -> CodeChallengeDto:
+        return self._codes.resend(challenge_id)
+
+    def verify_code(self, payload: VerifyCodeInputDto) -> IssuedSession:
+        pending = self._codes.verify(payload.challenge_id, payload.code)
+        if pending.user_id is not None:
+            user = self._users.get_by_id(pending.user_id)
+            if user is None:
+                raise AppError("SESSION_REVOKED", "This account no longer exists.", 401)
+        else:
+            user = self._create_account(
+                pending.email, pending.username or "", pending.password_hash or ""
+            )
+        return self._start_session(user)
+
+    def _create_account(self, email: str, username: str, password_hash: str) -> StoredUserRecord:
         user = self._users.create_user(
             user_id=f"usr-{secrets.token_hex(8)}",
             email=email,
             username=username,
-            password_hash=self._hasher.hash_password(payload.password),
+            password_hash=password_hash,
         )
-        if user is None:  # somebody else took it between the check and the insert
+        if user is None:  # somebody else took it while the code was on its way
             self._raise_if_taken(email, username)
             raise AppError("ACCOUNT_EXISTS", "This account already exists.", 409)
-        return self._start_session(user)
+        return user
 
     def _raise_if_taken(self, email: str, username: str) -> None:
         taken: dict[str, object] = {}
@@ -92,7 +135,7 @@ class AuthService:
                 "ACCOUNT_EXISTS", " ".join(str(v) for v in taken.values()), 409, {"fields": taken}
             )
 
-    def login(self, payload: LoginInputDto) -> AuthSessionDto:
+    def login(self, payload: LoginInputDto) -> CodeChallengeDto:
         identifier = payload.identifier.strip().lower()
         # Usernames can't contain "@", so one field safely covers both.
         user = (
@@ -115,9 +158,11 @@ class AuthService:
             self._users.update_password_hash(
                 user.id, self._hasher.hash_password(payload.password)
             )
-        return self._start_session(user)
+        return self._codes.start(user.email, user_id=user.id)
 
-    def refresh(self, refresh_token: str) -> AuthSessionDto:
+    def refresh(self, refresh_token: str | None) -> IssuedSession:
+        if not refresh_token:
+            raise AppError("UNAUTHORIZED", "Please log in.", 401)
         claims = self._tokens.verify_token(refresh_token, expected_type="refresh")
         session = self._open_session(claims["sid"])
         user = self._session_user(session)
@@ -126,24 +171,31 @@ class AuthService:
         if claims["jti"] == session.refresh_jti and self._users.rotate_session(
             session.id, session.refresh_jti, new_jti, int(time.time()) + self._refresh_ttl
         ):
-            return self._session_dto(user, session.id, new_jti)
+            return self._issue(user, session.id, new_jti)
 
         session = self._open_session(claims["sid"])
         just_rotated = time.time() - session.rotated_at <= REFRESH_REUSE_GRACE_SECONDS
         if claims["jti"] == session.previous_refresh_jti and just_rotated:
-            return self._session_dto(user, session.id, session.refresh_jti)
+            return self._issue(user, session.id, session.refresh_jti)
 
         self._users.revoke_session(session.id)
         raise AppError("SESSION_REVOKED", "Please log in again.", 401)
 
-    def logout(self, access_token: str | None) -> None:
-        if not access_token:
+    def logout(self, access_token: str | None, refresh_token: str | None = None) -> None:
+        """Ends the session; the refresh token still does it when the access token expired."""
+        given: tuple[tuple[str | None, TokenType], ...] = (
+            (access_token, "access"),
+            (refresh_token, "refresh"),
+        )
+        for token, token_type in given:
+            if not token:
+                continue
+            try:
+                claims = self._tokens.verify_token(token, expected_type=token_type)
+            except AppError:
+                continue
+            self._users.revoke_session(claims["sid"])
             return
-        try:
-            claims = self._tokens.verify_token(access_token, expected_type="access")
-        except AppError:
-            return
-        self._users.revoke_session(claims["sid"])
 
     def require_user(self, access_token: str | None) -> AuthUserDto:
         if not access_token:
@@ -163,24 +215,24 @@ class AuthService:
             raise AppError("SESSION_REVOKED", "This account no longer exists.", 401)
         return user
 
-    def _start_session(self, user: StoredUserRecord) -> AuthSessionDto:
+    def _start_session(self, user: StoredUserRecord) -> IssuedSession:
         session_id, jti = secrets.token_hex(12), secrets.token_hex(12)
         self._users.create_session(
             session_id, user.id, jti, int(time.time()) + self._refresh_ttl
         )
-        return self._session_dto(user, session_id, jti)
+        return self._issue(user, session_id, jti)
 
-    def _session_dto(
-        self, user: StoredUserRecord, session_id: str, refresh_jti: str
-    ) -> AuthSessionDto:
-        return AuthSessionDto(
-            accessToken=self._tokens.create_token(
-                user.id, session_id, "access", self._access_ttl
+    def _issue(self, user: StoredUserRecord, session_id: str, refresh_jti: str) -> IssuedSession:
+        return IssuedSession(
+            session=AuthSessionDto(
+                accessToken=self._tokens.create_token(
+                    user.id, session_id, "access", self._access_ttl
+                ),
+                user=self._to_user_dto(user),
             ),
-            refreshToken=self._tokens.create_token(
+            refresh_token=self._tokens.create_token(
                 user.id, session_id, "refresh", self._refresh_ttl, jti=refresh_jti
             ),
-            user=self._to_user_dto(user),
         )
 
     @staticmethod

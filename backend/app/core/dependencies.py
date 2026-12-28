@@ -11,6 +11,7 @@ from app.core.security import LoginRateLimiter, PasswordHasher, TokenManager
 from app.db.database import DatabaseManager, get_database_manager
 from app.dtos.auth_dto import AuthUserDto
 from app.repositories.analysis_repository import AnalysisRepository
+from app.repositories.email_code_repository import SqliteEmailCodeRepository
 from app.repositories.message_repository import SqliteMessageRepository
 from app.repositories.user_repository import SqliteUserRepository
 from app.repositories.watchlist_repository import SqliteWatchlistRepository
@@ -19,6 +20,8 @@ from app.services.auth_service import AuthService, IAuthService
 from app.services.channel_directory import CHANNELS
 from app.services.collector_service import TelegramCollectorService
 from app.services.directory_service import DirectoryRunner
+from app.services.email_code_service import EmailCodeService
+from app.services.email_sender import IEmailSender, SmtpEmailSender
 from app.services.export_service import ExportService
 from app.services.group_service import GroupService
 from app.services.health_service import HealthService, IHealthService
@@ -49,13 +52,31 @@ def get_health_service(settings: SettingsDep, db_manager: DatabaseDep) -> IHealt
     return HealthService(settings=settings, db_manager=db_manager)
 
 
-def get_auth_service(db_manager: DatabaseDep, settings: SettingsDep) -> IAuthService:
+def get_email_sender(settings: SettingsDep) -> IEmailSender:
+    return SmtpEmailSender(
+        host=settings.smtp_host,
+        port=settings.smtp_port,
+        username=settings.smtp_username,
+        password=settings.smtp_password,
+        sender=settings.smtp_from,
+    )
+
+
+EmailSenderDep = Annotated[IEmailSender, Depends(get_email_sender)]
+
+
+def get_auth_service(
+    db_manager: DatabaseDep, settings: SettingsDep, email_sender: EmailSenderDep
+) -> IAuthService:
     user_repo = SqliteUserRepository(db_manager=db_manager, hasher=_default_hasher)
     return AuthService(
         user_repo=user_repo,
         hasher=_default_hasher,
         token_manager=get_token_manager(),
         rate_limiter=_default_rate_limiter,
+        email_codes=EmailCodeService(
+            SqliteEmailCodeRepository(db_manager), email_sender, get_token_manager()
+        ),
         access_ttl_seconds=settings.access_token_expire_minutes * 60,
         refresh_ttl_seconds=settings.refresh_token_expire_days * 86_400,
     )

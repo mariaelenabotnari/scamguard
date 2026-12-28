@@ -2,6 +2,17 @@ import type { AuthSessionDto } from '../../dtos/auth.dto';
 import { sessionStore } from './session';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000/api/v1';
+const LOOPBACK = ['localhost', '127.0.0.1'];
+
+/**
+ * Browsers treat localhost and 127.0.0.1 as different sites and then hold back the refresh
+ * cookie, so on this computer the API is called by the same name as the page.
+ */
+export function sameSiteUrl(apiUrl: string, pageHost: string): string {
+  const url = new URL(apiUrl);
+  if (LOOPBACK.includes(url.hostname) && LOOPBACK.includes(pageHost)) url.hostname = pageHost;
+  return url.href.replace(/\/$/, '');
+}
 
 export class ApiError extends Error {
   constructor(
@@ -40,7 +51,9 @@ async function toApiError(response: Response): Promise<ApiError> {
 export class FetchHttpClient implements IHttpClient {
   private refreshing: Promise<boolean> | null = null;
 
-  constructor(private readonly baseUrl: string = API_BASE_URL) {}
+  constructor(
+    private readonly baseUrl: string = sameSiteUrl(API_BASE_URL, window.location.hostname),
+  ) {}
 
   get<TResponse>(path: string): Promise<TResponse> {
     return this.request<TResponse>(path, { method: 'GET' });
@@ -64,11 +77,18 @@ export class FetchHttpClient implements IHttpClient {
   }
 
   private async sendWithSession(path: string, init: RequestInit): Promise<Response> {
+    const isAuthPath = path.startsWith('/auth/');
+    // After a reload the user is known, but the access token has to be fetched again.
+    const isReloaded = sessionStore.get()?.accessToken === null;
+    if (isReloaded && !isAuthPath && !(await this.refresh())) {
+      throw new ApiError('Please log in again.', 401, 'SESSION_REVOKED');
+    }
+
     const tokenUsed = sessionStore.get()?.accessToken;
     let response = await this.send(path, init, tokenUsed);
 
     // The access token is short-lived: renew it once and repeat the request.
-    if (response.status === 401 && tokenUsed && !path.startsWith('/auth/')) {
+    if (response.status === 401 && tokenUsed && !isAuthPath) {
       const alreadyRenewed = sessionStore.get()?.accessToken !== tokenUsed;
       if (alreadyRenewed || (await this.refresh())) {
         response = await this.send(path, init, sessionStore.get()?.accessToken);
@@ -80,12 +100,16 @@ export class FetchHttpClient implements IHttpClient {
     return response;
   }
 
-  private async send(path: string, init: RequestInit, token?: string): Promise<Response> {
+  private async send(path: string, init: RequestInit, token?: string | null): Promise<Response> {
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (init.body) headers['Content-Type'] = 'application/json';
     if (token) headers.Authorization = `Bearer ${token}`;
     try {
-      return await fetch(`${this.baseUrl}${path}`, { ...init, headers });
+      return await fetch(`${this.baseUrl}${path}`, {
+        ...init,
+        headers,
+        credentials: 'include', // the refresh cookie
+      });
     } catch {
       throw new ApiError('Cannot reach the server. Is the backend running?', 0, 'NETWORK');
     }
@@ -100,15 +124,16 @@ export class FetchHttpClient implements IHttpClient {
   }
 
   private async doRefresh(): Promise<boolean> {
-    const refreshToken = sessionStore.get()?.refreshToken;
-    if (!refreshToken) return false;
-    const response = await this.send('/auth/refresh', {
-      method: 'POST',
-      body: JSON.stringify({ refreshToken }),
-    });
+    const userId = sessionStore.get()?.user.id;
+    if (!userId) return false;
+    const response = await this.send('/auth/refresh', { method: 'POST' });
     if (response.ok) {
-      sessionStore.set((await response.json()) as AuthSessionDto);
-      return true;
+      const renewed = (await response.json()) as AuthSessionDto;
+      if (sessionStore.get() === null) return false; // logged out in the meantime
+      // Tabs share the cookie: another tab may have logged in with a different account.
+      const isSameUser = renewed.user.id === userId;
+      sessionStore.set(isSameUser ? renewed : null);
+      return isSameUser;
     }
     if (response.status === 401) {
       sessionStore.set(null);

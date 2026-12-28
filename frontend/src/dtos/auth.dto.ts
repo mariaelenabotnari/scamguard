@@ -17,8 +17,17 @@ export interface RegisterInputDto {
   password: string;
 }
 
+/** The password was right; the code sent by email is still needed. */
+export interface CodeChallengeDto {
+  challengeId: string;
+  /** Partly hidden, e.g. `m***@example.com`. */
+  email: string;
+  expiresInSeconds: number;
+  resendInSeconds: number;
+}
+
+/** The refresh token is not here: the browser keeps it in a cookie that scripts can't read. */
 export interface AuthSessionDto {
   accessToken: string;
-  refreshToken: string;
   user: AuthUserDto;
 }

@@ -1,23 +1,39 @@
-import type { AuthSessionDto, LoginInputDto, RegisterInputDto } from '../dtos/auth.dto';
+import type {
+  AuthSessionDto,
+  CodeChallengeDto,
+  LoginInputDto,
+  RegisterInputDto,
+} from '../dtos/auth.dto';
 import { httpClient, type IHttpClient } from '../lib/api/http-client';
 import { sessionStore } from '../lib/api/session';
 
 export interface IAuthService {
-  login(input: LoginInputDto): Promise<void>;
-  register(input: RegisterInputDto): Promise<void>;
+  /** Both send a code by email; the session starts with `verifyCode`. */
+  login(input: LoginInputDto): Promise<CodeChallengeDto>;
+  register(input: RegisterInputDto): Promise<CodeChallengeDto>;
+  resendCode(challengeId: string): Promise<CodeChallengeDto>;
+  verifyCode(challengeId: string, code: string): Promise<void>;
   logout(): Promise<void>;
 }
 
 export class AuthService implements IAuthService {
   constructor(private readonly client: IHttpClient = httpClient) {}
 
-  async login(input: LoginInputDto): Promise<void> {
-    sessionStore.set(await this.client.post<LoginInputDto, AuthSessionDto>('/auth/login', input));
+  login(input: LoginInputDto): Promise<CodeChallengeDto> {
+    return this.client.post('/auth/login', input);
   }
 
-  async register(input: RegisterInputDto): Promise<void> {
+  register(input: RegisterInputDto): Promise<CodeChallengeDto> {
+    return this.client.post('/auth/register', input);
+  }
+
+  resendCode(challengeId: string): Promise<CodeChallengeDto> {
+    return this.client.post('/auth/code/resend', { challengeId });
+  }
+
+  async verifyCode(challengeId: string, code: string): Promise<void> {
     sessionStore.set(
-      await this.client.post<RegisterInputDto, AuthSessionDto>('/auth/register', input),
+      await this.client.post<unknown, AuthSessionDto>('/auth/code/verify', { challengeId, code }),
     );
   }
 
