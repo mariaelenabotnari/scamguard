@@ -7,6 +7,7 @@ The zip is git-ignored (datasets are not committed). Contains only data rows alr
 from __future__ import annotations
 
 import argparse
+import shutil
 import zipfile
 from pathlib import Path
 
@@ -37,6 +38,9 @@ def main() -> None:
     with zipfile.ZipFile(out) as zf:
         for n in zf.namelist():
             (flat / Path(n).name).write_bytes(zf.read(n))
+    notebook = ROOT / "notebooks" / "scamguard_train_v2_colab.ipynb"
+    shutil.copyfile(notebook, out.parent / notebook.name)
+    print("notebook to upload:", out.parent / notebook.name)
     print("loose files for upload without zip:", flat)
     print(f"wrote {out} ({out.stat().st_size / 1e6:.1f} MB)")
 

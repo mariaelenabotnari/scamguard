@@ -16,18 +16,20 @@ This notebook (1) proves that, (2) machine-translates the English disinformation
 and (4) reports metrics on the only **honest** test sets: `gold` and the hand-labelled Telegram set.
 
 **Runtime:** Runtime > Change runtime type > GPU (T4 is enough, about 40 to 60 minutes because about 8,000 rows are translated).
-**Input:** the 7 files in `ml/colab_upload/files/` (or the zip), built locally with `python ml/scripts/build_v2_dataset.py` then `python ml/scripts/pack_colab_data.py` (upload it when asked).
+**How to run it:** choose the GPU first, then Runtime > Run all. When the second code cell asks for a file, upload `scamguard_ml_data.zip` from `ml/colab_upload/`. Keep the tab open. At the end the browser downloads `transformer_v2.zip`, which is the trained model.
 **Caveat:** translated text is still not real Telegram text. Treat results on `telegram_labeled_400` as the truth.""")
 
 code("""!pip install -q "transformers>=4.40" accelerate sentencepiece sacremoses scikit-learn pyyaml""")
 
 code("""import zipfile, json, os, random, re, time
+import torch
+assert torch.cuda.is_available(), 'No GPU: Runtime > Change runtime type > T4 GPU, then Run all again.'
 from collections import Counter
 from pathlib import Path
 from google.colab import files
 
 if not Path('data/pool_all.jsonl').exists():
-    print('Select ALL files from ml/colab_upload/files (7 files, no zip needed).'); up = files.upload()
+    print('Select scamguard_ml_data.zip (from ml/colab_upload).'); up = files.upload()
     Path('data').mkdir(exist_ok=True)
     for name in up:
         if name.endswith('.zip'):
