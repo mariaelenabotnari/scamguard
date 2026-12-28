@@ -1,9 +1,9 @@
 """Popular Moldovan Telegram channels, used to suggest channels that post the same messages.
 
-The list mixes ordinary news outlets, local news, politicians, public institutions and anonymous
-pages. Being on it says nothing about a channel. A note only records that a published report named
-the channel, with a link so people can judge for themselves. Edit the list freely: handles that
-stop working are skipped.
+Every channel is Moldovan, including Transnistria and Gagauzia: news outlets, local news,
+politicians, public institutions and anonymous pages. Being on the list says nothing about a
+channel. A note only records that a published report named the channel, with a link so people can
+judge for themselves. Edit the list freely: handles that stop working are skipped.
 """
 
 from dataclasses import dataclass
@@ -32,6 +32,10 @@ _DFR = (
 _IN = (
     "Named in a disinformation report by InsightNews, 2025",
     "https://insightnews.media/how-kremlin-propaganda-is-engineering-moldovas-vote-study-of-key-narratives-targeting-2025-elections/",
+)
+_DFR24 = (
+    "Named in a disinformation report by DFRLab, 2024",
+    "https://dfrlab.org/2024/04/12/moldova-digital-crosshairs-pro-russian-telegram-channels/",
 )
 
 CHANNELS: tuple[DirectoryChannel, ...] = (
@@ -100,7 +104,6 @@ CHANNELS: tuple[DirectoryChannel, ...] = (
     DirectoryChannel("@wtfmoldova", "Commentary and anonymous"),
     DirectoryChannel("@md_krot", "Commentary and anonymous", *_IN),
     DirectoryChannel("@grajdaninmoldovi", "Commentary and anonymous"),
-    DirectoryChannel("@balkancentre", "Commentary and anonymous", *_OM),
     DirectoryChannel("@smuglianka", "Commentary and anonymous", *_IN),
     DirectoryChannel("@mv6566", "Commentary and anonymous", *_OM),
     DirectoryChannel("@MonitoringMD", "Commentary and anonymous", *_IN),
@@ -111,4 +114,57 @@ CHANNELS: tuple[DirectoryChannel, ...] = (
     DirectoryChannel("@latebuimistru", "Commentary and anonymous"),
     DirectoryChannel("@megavata", "Commentary and anonymous"),
     DirectoryChannel("@liuboviputeatishna", "Commentary and anonymous"),
+    # Added in December 2026, last because channels are downloaded in this order
+    DirectoryChannel("@moldovatelegraph", "News"),
+    DirectoryChannel("@aifmoldova", "News"),
+    DirectoryChannel("@ultimaoramd", "News"),
+    DirectoryChannel("@europaliberamd", "News"),
+    DirectoryChannel("@Omniapres", "News"),
+    DirectoryChannel("@vtememd", "Local and regional"),
+    DirectoryChannel("@chsreal", "Local and regional"),
+    DirectoryChannel("@kishinev24", "Local and regional"),
+    DirectoryChannel("@tsvtiraspol", "Local and regional"),
+    DirectoryChannel("@tv_pmr", "Local and regional"),
+    DirectoryChannel("@most_dnestr", "Local and regional"),
+    DirectoryChannel("@gagauziarun", "Local and regional"),
+    DirectoryChannel("@GaGauZia_v_efire", "Local and regional"),
+    DirectoryChannel("@vostalep", "Politicians"),
+    DirectoryChannel("@astoianoglo", "Politicians"),
+    DirectoryChannel("@insider_md", "Commentary and anonymous"),
+    DirectoryChannel("@Fluieras", "Commentary and anonymous"),
+    DirectoryChannel("@observatorul", "Commentary and anonymous"),
+    DirectoryChannel("@podslushano_md", "Commentary and anonymous"),
+    DirectoryChannel("@tokanamd", "Commentary and anonymous"),
+    DirectoryChannel("@moldovaelections", "Commentary and anonymous"),
+    DirectoryChannel("@md_news24", "Commentary and anonymous"),
+    DirectoryChannel("@mr_buimistr", "Commentary and anonymous"),
+    DirectoryChannel("@gabrielcalin", "Commentary and anonymous", *_OM),
+    DirectoryChannel("@mdprotest", "Commentary and anonymous"),
+    DirectoryChannel("@kotletipmr", "Commentary and anonymous"),
+    DirectoryChannel("@pandorapmr", "Commentary and anonymous", *_DFR24),
+    DirectoryChannel("@pravdagagauzia", "Local and regional", *_DFR24),
+    DirectoryChannel("@novostipmrcom", "Local and regional"),
+    DirectoryChannel("@mir24moldova", "News"),
+    DirectoryChannel("@telescopul_moldovenesc", "Commentary and anonymous"),
+    DirectoryChannel("@novomd", "Commentary and anonymous"),
+    DirectoryChannel("@voceaclevetan", "Commentary and anonymous"),
+    DirectoryChannel("@cna_necapturat", "Commentary and anonymous"),
+    DirectoryChannel("@krujka_md", "Commentary and anonymous"),
+    DirectoryChannel("@ivanovnamd", "Commentary and anonymous"),
+    DirectoryChannel("@vzizmd", "Commentary and anonymous"),
+    DirectoryChannel("@moldavskiyefir", "Commentary and anonymous", *_DFR24),
+    DirectoryChannel("@truexa_moldova_news", "News"),
+    DirectoryChannel("@moldovanewsmd", "News"),
+    DirectoryChannel("@molniyamoldovi", "News"),
+    DirectoryChannel("@galbendorin", "News"),
+    DirectoryChannel("@indexmld", "News"),
+    DirectoryChannel("@moldover", "News"),
+    DirectoryChannel("@nokta_live", "News"),
+    DirectoryChannel("@mey_moldova", "News"),
+    DirectoryChannel("@mdtimenews", "News"),
+    DirectoryChannel("@mdnovo", "News"),
+    DirectoryChannel("@pravda_pmr", "Local and regional"),
+    DirectoryChannel("@balti_online", "Local and regional"),
+    DirectoryChannel("@beltsy24", "Local and regional"),
+    DirectoryChannel("@prima_sursa_md", "Official"),
 )

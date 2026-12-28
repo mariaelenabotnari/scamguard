@@ -44,7 +44,7 @@ def label_dto(row: sqlite3.Row) -> NarrativeLabelDto:
 
 
 MIN_SHARED_TO_SUGGEST = 2
-MAX_SUGGESTIONS = 10
+MAX_SUGGESTIONS = 30
 
 
 class GroupService:

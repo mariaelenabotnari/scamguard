@@ -22,7 +22,7 @@ describe('Channels', () => {
 
   it('suggests channels that post the same messages and adds one', async () => {
     const [suggestion] = API['/suggestions'].channels;
-    const { requests } = renderApp('/', {
+    const { requests } = renderApp('/suggestions', {
       'POST /watchlist': { status: 201, body: channel },
     });
     const list = await screen.findByRole('list', { name: 'Suggested channels' });
@@ -35,6 +35,24 @@ describe('Channels', () => {
       within(list).getByRole('button', { name: `Add ${suggestion.handle} to your channels` }),
     );
     await waitFor(() => expect(requests).toContain('POST /watchlist'));
+  });
+
+  it('has suggestions on their own page, linked from the menu', async () => {
+    renderApp('/');
+    await screen.findByRole('list', { name: 'Your channels' });
+    expect(screen.queryByRole('list', { name: 'Suggested channels' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('link', { name: 'Suggested channels' })[0]);
+    expect(await screen.findByRole('list', { name: 'Suggested channels' })).toBeInTheDocument();
+  });
+
+  it('explains an empty suggestions page', async () => {
+    renderApp('/suggestions', {
+      'GET /suggestions': {
+        status: 200,
+        body: { ...API['/suggestions'], channels: [], downloading: false },
+      },
+    });
+    expect(await screen.findByText('No suggestions for this period')).toBeInTheDocument();
   });
 
   it('downloads new posts and says how many', async () => {
