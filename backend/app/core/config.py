@@ -40,8 +40,8 @@ class Settings(BaseSettings):
     suggested_channels_days: int = Field(default=14, ge=1, le=60)
     # Folder with the fine-tuned narrative model; without it posts are grouped but not labelled.
     narrative_model_dir: Path = Path(__file__).resolve().parents[3] / "ml/models/transformer_v2/best"
-    # Flags about 5% of ordinary posts in the calibration set. On channels never used in training
-    # it finds 30 of 43 narrative posts, and 30 of its 48 flags (62%) are correct.
+    # Flags about 4% of ordinary posts in the calibration set. On channels never used in training
+    # it finds 27 of 43 narrative posts, and 27 of its 35 flags (77%) are correct.
     # Measure again with ml/tools/eval_heldout.py after training a new model.
     narrative_flag_threshold: float = Field(default=0.06, gt=0, lt=1)
 
