@@ -5,12 +5,13 @@ import { API, renderApp } from '../../test/render-app';
 describe('App shell', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('has three sections and the account menu', () => {
+  it('has four sections and the account menu', () => {
     renderApp('/');
     const nav = within(screen.getByRole('navigation', { name: /main navigation/i }));
     expect(nav.getAllByRole('link').map((link) => link.textContent)).toEqual([
       'Channels',
       'Repeated messages',
+      'Posted by one channel',
       'Suggested channels',
     ]);
     fireEvent.click(screen.getByRole('button', { name: /user menu for maria/i }));

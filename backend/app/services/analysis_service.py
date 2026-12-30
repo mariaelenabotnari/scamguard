@@ -6,12 +6,18 @@ import time
 from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+from itertools import islice
 from typing import TYPE_CHECKING
 
 from app.core.logging import get_logger
 from app.db.database import DatabaseManager
 from app.dtos.group_dto import AnalysisStatusDto
-from app.repositories.analysis_repository import AnalysisRepository, GroupLabel, LabelledGroup
+from app.repositories.analysis_repository import (
+    AnalysisRepository,
+    GroupLabel,
+    LabelledGroup,
+    SinglePost,
+)
 from app.repositories.watchlist_repository import SqliteWatchlistRepository
 from app.services.narrative_model import BENIGN, INarrativeModel, clean_for_model
 from app.services.post_matching import (
@@ -32,11 +38,14 @@ if TYPE_CHECKING:
 logger = get_logger("analysis")
 
 # Bump when matching, labelling or scoring changes: stored results are then computed again.
-ENGINE_VERSION = "5"
+ENGINE_VERSION = "6"
 UNFINISHED = "unfinished"
 ANALYSED_DAYS = 60
 SCORED_DAYS = 30
 _EMBED_BATCH = 256
+# The model guesses on posts of a few words, so shorter ones without a copy are left out.
+MIN_SINGLE_LENGTH = 40
+_SINGLE_BATCH = 128
 
 StageCallback = Callable[[str], None]
 
@@ -68,6 +77,8 @@ class AnalysisService:
         self._model = narrative_model
         self._embedder = embedder
         self._threshold = flag_threshold
+        # Text hash -> text of the posts without a copy that the model still has to read.
+        self._unread: dict[str, str] = {}
 
     @property
     def engine(self) -> str:
@@ -76,7 +87,10 @@ class AnalysisService:
 
     def is_outdated(self) -> bool:
         last = self._repo.last_run()
-        return last is None or last[0] != self.engine
+        if last is None or last[0] != self.engine:
+            return True
+        # The app was stopped before every post without a copy was checked.
+        return self._model.version is not None and self._repo.has_unchecked_single_posts()
 
     def run(self, on_stage: StageCallback = lambda _stage: None) -> None:
         now = int(time.time())
@@ -112,9 +126,10 @@ class AnalysisService:
     ) -> None:
         followed = self._channels.followed_channel_ids()
         # Messages that only channels of the built-in list posted are never shown to anyone.
+        all_groups = build_groups(posts, find_matches(posts, embedder))
         groups = [
             g
-            for g in build_groups(posts, find_matches(posts, embedder))
+            for g in all_groups
             if any(p.channel_id in followed for p in g.posts)
         ]
         on_stage("Checking repeated messages for disinformation")
@@ -140,7 +155,48 @@ class AnalysisService:
         )
         flagged = [g for g in labelled if g.label.is_flagged]
         self._repo.save(labelled, risks, {g.id: alert_severity(g.group) for g in flagged})
+        if engine != UNFINISHED:  # Until then a copy in other words may still turn up.
+            repeated = {p.id for g in all_groups for p in g.posts}
+            self._save_single_posts([p for p in posts if p.id not in repeated], followed)
         self._repo.record_run(engine, len(posts), len(labelled), len(flagged))
+
+    def _save_single_posts(self, posts: list[Post], followed: set[str]) -> None:
+        """Labels from earlier runs are used at once; the rest waits for `check_single_posts`."""
+        long_enough = [p for p in posts if len(clean_for_model(p.text)) >= MIN_SINGLE_LENGTH]
+        hashes = [_hash(p.text) for p in long_enough]
+        version = self._model.version
+        known = self._repo.cached_labels(version, hashes) if version else {}
+        labels = {h: self._combine({h: row}) for h, row in known.items()}
+        self._repo.save_single_posts(
+            [
+                SinglePost(post, h, labels.get(h, GroupLabel()))
+                for post, h in zip(long_enough, hashes, strict=True)
+            ]
+        )
+        # The channels people follow come first, and the newest posts before older ones.
+        order = sorted(
+            zip(long_enough, hashes, strict=True),
+            key=lambda item: (item[0].channel_id not in followed, -item[0].posted_at),
+        )
+        self._unread = {h: post.text for post, h in order if h not in labels}
+
+    def check_single_posts(self) -> bool:
+        """Labels the next posts without a copy. False when there is nothing left to do."""
+        version = self._model.version
+        part = dict(islice(self._unread.items(), _SINGLE_BATCH))
+        if version is None or not part:
+            return False
+        try:
+            rows = self._model.probabilities(list(part.values()))
+        except Exception:
+            logger.exception("The narrative model could not be used")
+            return False
+        new = dict(zip(part, rows, strict=True))
+        self._repo.store_labels(version, new)
+        self._repo.label_single_posts({h: self._combine({h: row}) for h, row in new.items()})
+        for text_hash in part:
+            del self._unread[text_hash]
+        return bool(self._unread)
 
     def _label(self, groups: Sequence[PostGroup]) -> list[GroupLabel]:
         version = self._model.version
@@ -227,6 +283,7 @@ class AnalysisRunner:
     """Runs one analysis at a time in the background.
 
     A request during a run starts one more run afterwards, so new posts are never missed.
+    Posts without a copy are checked last, in small parts, and a new request goes before them.
     """
 
     def __init__(
@@ -242,6 +299,7 @@ class AnalysisRunner:
         self._running = False
         self._again = False
         self._failed = False
+        self._only_single_posts_left = False
         self._stage: str | None = None
 
     def request(self) -> None:
@@ -258,13 +316,18 @@ class AnalysisRunner:
     def _work(self) -> None:
         while True:
             try:
-                self._build_service().run(self._set_stage)
+                service = self._build_service()
+                service.run(self._set_stage)
                 self._failed = False
+                self._only_single_posts_left = True
+                while not self._again and service.check_single_posts():
+                    pass
             except Exception:
                 logger.exception("The analysis failed")
                 self._failed = True
             with self._lock:
                 self._stage = None
+                self._only_single_posts_left = False
                 if not self._again:
                     self._running = False
                     return
@@ -273,11 +336,17 @@ class AnalysisRunner:
     def _set_stage(self, stage: str) -> None:
         self._stage = stage
 
+    @property
+    def is_running(self) -> bool:
+        return self._running
+
     def status(self, repo: AnalysisRepository) -> AnalysisStatusDto:
         last = repo.last_run()
+        # Repeated messages are ready before the single posts, which can take much longer.
+        is_ready = self._only_single_posts_left and not self._again
         return AnalysisStatusDto(
-            state="running" if self._running else "idle",
-            stage=self._stage,
+            state="running" if self._running and not is_ready else "idle",
+            stage=None if is_ready else self._stage,
             last_finished_at=display_time(to_epoch(last[1])) if last else None,
             failed=self._failed,
             narrative_model_installed=self._model.version is not None,

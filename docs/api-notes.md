@@ -38,6 +38,7 @@ The browser tab stays signed in until it is closed. Opening the site again start
 |---|---|
 | `GET /groups` | Messages posted by several channels, at least one of them on your list. Filters: a period (below), `channels` (comma-separated ids), `narrative`, `flagged`, `q`. |
 | `GET /groups/{id}` | Every post of one message with the words that differ from the first post. |
+| `GET /single-posts` | Posts that no other collected channel repeated, newest first, from your channels and the built-in list. Filters: a period, `channels`, `followed`, `narrative`, `flagged`, `q`; `page` and `perPage` (up to 100). |
 | `GET /suggestions` | Channels not on your list that posted at least two of the same messages as yours in the chosen period, and how far the download of the built-in list is. |
 | `GET /narratives` | Narrative keys and names. |
 | `GET /alerts` | Possible disinformation posted by several channels, newest first. Shown as notifications under the bell. |
@@ -47,6 +48,8 @@ The browser tab stays signed in until it is closed. Opening the site again start
 | `GET /export/download?scope=groups\|channels&format=csv\|json` | Downloads a file; `GET /export/quota` tells how many are left today. |
 
 A period is either `days` (1 to 365, back from now) or `from` and `to` as dates like `2026-12-01`: whole days in Chisinau time, both included, and either one can be left out. Dates win over `days`; without any of them it is all time. A message belongs to the period when at least one of its posts does.
+
+Single posts are checked after the repeated messages, in small parts: first the channels people follow, then the built-in list. `unchecked` says how many are left and `checking` whether that is happening now. Posts with fewer than 40 characters are left out, because the model guesses on them. Single posts don't change the risk score and don't raise alerts.
 
 A group shows **all** channels that posted the message, including channels only other accounts follow. Those have `followed: false` and cannot be opened.
 

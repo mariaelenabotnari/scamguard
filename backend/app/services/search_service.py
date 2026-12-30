@@ -2,7 +2,8 @@
 
 from app.dtos.group_dto import SearchMessageHitDto, SearchResultsDto
 from app.repositories.analysis_repository import AnalysisRepository
-from app.services.group_service import GroupService, fold
+from app.services.group_service import GroupService
+from app.services.text_fold import fold
 from app.services.time_format import display_time, to_epoch
 from app.services.watchlist_service import WatchlistService
 

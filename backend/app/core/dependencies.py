@@ -27,6 +27,7 @@ from app.services.group_service import GroupService
 from app.services.health_service import HealthService, IHealthService
 from app.services.narrative_model import NarrativeModel
 from app.services.search_service import SearchService
+from app.services.single_post_service import SinglePostService
 from app.services.telegram_client import (
     ITelegramClientAdapter,
     TelethonClientAdapter,
@@ -181,6 +182,13 @@ def get_group_service(db_manager: DatabaseDep, repo: AnalysisRepositoryDep) -> G
 
 
 GroupServiceDep = Annotated[GroupService, Depends(get_group_service)]
+
+
+def get_single_post_service(repo: AnalysisRepositoryDep) -> SinglePostService:
+    return SinglePostService(repo)
+
+
+SinglePostServiceDep = Annotated[SinglePostService, Depends(get_single_post_service)]
 
 
 def get_watchlist_service(
