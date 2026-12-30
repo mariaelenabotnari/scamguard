@@ -1,21 +1,46 @@
 """Routes for messages posted by several channels, and the alerts about them."""
 
+from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
 from app.core.dependencies import CurrentUserDep, DirectoryRunnerDep, GroupServiceDep
+from app.core.errors import AppError
 from app.dtos.dashboard_dto import ShellSummaryDto
 from app.dtos.group_dto import AlertDto, PostGroupDetailDto, PostGroupDto, SuggestionsDto
+from app.services.period import ALL_TIME, Period
 
 router = APIRouter(prefix="/api/v1", tags=["groups"])
+
+_FIRST_DATE, _LAST_DATE = date(2013, 1, 1), date(2100, 1, 1)  # Telegram started in 2013
+
+
+def read_period(
+    days: Annotated[int | None, Query(ge=1, le=365)] = None,
+    first: Annotated[date | None, Query(alias="from", ge=_FIRST_DATE, le=_LAST_DATE)] = None,
+    last: Annotated[date | None, Query(alias="to", ge=_FIRST_DATE, le=_LAST_DATE)] = None,
+) -> Period:
+    """`days` back from now, or whole days `from`-`to` in Chisinau time; dates win over `days`."""
+    if first and last and first > last:
+        raise AppError(
+            code="INVALID_PERIOD",
+            message="The first date must not be after the last date.",
+            status_code=422,
+        )
+    if first or last:
+        return Period.between(first, last)
+    return Period.last_days(days) if days else ALL_TIME
+
+
+PeriodDep = Annotated[Period, Depends(read_period)]
 
 
 @router.get("/groups", response_model=list[PostGroupDto])
 def list_groups(
     user: CurrentUserDep,
     groups: GroupServiceDep,
-    days: Annotated[int | None, Query(ge=1, le=365)] = None,
+    period: PeriodDep,
     channels: Annotated[str, Query(description="Comma-separated channel ids")] = "",
     narrative: Annotated[str | None, Query(max_length=60)] = None,
     flagged: bool = False,
@@ -23,7 +48,7 @@ def list_groups(
 ) -> list[PostGroupDto]:
     return groups.list_groups(
         user.id,
-        days=days,
+        period=period,
         channel_ids=[c.strip() for c in channels.split(",") if c.strip()],
         narrative=narrative,
         flagged_only=flagged,
@@ -41,14 +66,14 @@ def list_suggestions(
     user: CurrentUserDep,
     groups: GroupServiceDep,
     directory: DirectoryRunnerDep,
-    days: Annotated[int, Query(ge=1, le=365)] = 7,
+    period: PeriodDep,
 ) -> SuggestionsDto:
     """Channels not on the account's list that post the same messages as its channels."""
     return SuggestionsDto(
         downloading=directory.running,
         checked_channels=directory.done,
         listed_channels=len(directory.entries),
-        channels=groups.suggestions(user.id, days, directory.entries),
+        channels=groups.suggestions(user.id, period, directory.entries),
     )
 
 

@@ -1,7 +1,6 @@
 """Messages posted by several channels, as one account sees them, and the alerts about them."""
 
 import sqlite3
-import time
 from collections import Counter, defaultdict
 from collections.abc import Sequence
 from statistics import median_low
@@ -22,6 +21,7 @@ from app.repositories.analysis_repository import AnalysisRepository
 from app.repositories.watchlist_repository import IWatchlistRepository
 from app.services.channel_directory import DirectoryChannel
 from app.services.narrative_model import NARRATIVE_NAMES, narrative_name
+from app.services.period import ALL_TIME, Period
 from app.services.text_diff import word_diff
 from app.services.time_format import display_time
 
@@ -56,14 +56,13 @@ class GroupService:
         self,
         user_id: str,
         *,
-        days: int | None = None,
+        period: Period = ALL_TIME,
         channel_ids: Sequence[str] = (),
         narrative: str | None = None,
         flagged_only: bool = False,
         query: str = "",
     ) -> list[PostGroupDto]:
-        since = int(time.time()) - days * 86_400 if days else 0
-        rows = self._repo.group_rows(user_id, since)
+        rows = self._repo.group_rows(user_id, period)
         if flagged_only:
             rows = [r for r in rows if r["is_flagged"]]
         if narrative:
@@ -91,12 +90,12 @@ class GroupService:
         return [self._to_dto(r, posts_of[str(r["id"])], followed) for r in rows]
 
     def suggestions(
-        self, user_id: str, days: int, listed: Sequence[DirectoryChannel]
+        self, user_id: str, period: Period, listed: Sequence[DirectoryChannel]
     ) -> list[SuggestionDto]:
         """Channels that posted at least two of the same messages as the account's channels in
         the period: most messages in common first, then the fastest."""
         followed = set(self._channels.list_followed(user_id))
-        rows = self._repo.group_rows(user_id, int(time.time()) - days * 86_400)
+        rows = self._repo.group_rows(user_id, period)
         posts_of = self._repo.group_posts([str(r["id"]) for r in rows])
         gaps: dict[str, list[int]] = defaultdict(list)
         partners: dict[str, Counter[str]] = defaultdict(Counter)

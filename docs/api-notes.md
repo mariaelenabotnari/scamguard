@@ -36,15 +36,17 @@ The browser tab stays signed in until it is closed. Opening the site again start
 
 | Request | What it does |
 |---|---|
-| `GET /groups` | Messages posted by several channels, at least one of them on your list. Filters: `days`, `channels` (comma-separated ids), `narrative`, `flagged`, `q`. |
+| `GET /groups` | Messages posted by several channels, at least one of them on your list. Filters: a period (below), `channels` (comma-separated ids), `narrative`, `flagged`, `q`. |
 | `GET /groups/{id}` | Every post of one message with the words that differ from the first post. |
-| `GET /suggestions?days=` | Channels not on your list that posted at least two of the same messages as yours, and how far the download of the built-in list is. |
+| `GET /suggestions` | Channels not on your list that posted at least two of the same messages as yours in the chosen period, and how far the download of the built-in list is. |
 | `GET /narratives` | Narrative keys and names. |
 | `GET /alerts` | Possible disinformation posted by several channels, newest first. Shown as notifications under the bell. |
 | `POST /alerts/{id}/dismiss`, `POST /alerts/dismiss-all` | Deletes one or all notifications, for this account only. |
 | `GET /search?q=` | Your channels, their posts and shared messages. |
 | `GET /analysis/status` | Whether posts are being compared now, and whether a narrative model is installed. |
 | `GET /export/download?scope=groups\|channels&format=csv\|json` | Downloads a file; `GET /export/quota` tells how many are left today. |
+
+A period is either `days` (1 to 365, back from now) or `from` and `to` as dates like `2026-12-01`: whole days in Chisinau time, both included, and either one can be left out. Dates win over `days`; without any of them it is all time. A message belongs to the period when at least one of its posts does.
 
 A group shows **all** channels that posted the message, including channels only other accounts follow. Those have `followed: false` and cannot be opened.
 
