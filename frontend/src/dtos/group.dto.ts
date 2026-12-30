@@ -65,8 +65,6 @@ export interface SinglePostDto {
   channelId: string;
   handle: string;
   title: string;
-  /** False for popular channels that are not on the account's list. */
-  followed: boolean;
   postedAt: string;
   text: string;
   label: NarrativeLabelDto;
@@ -85,7 +83,6 @@ export interface SinglePostsDto {
 export interface SinglePostFilterDto {
   period: Period;
   channelId?: string;
-  followedOnly?: boolean;
   flaggedOnly?: boolean;
   narrative?: string;
   query?: string;

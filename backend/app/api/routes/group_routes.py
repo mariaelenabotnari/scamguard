@@ -84,19 +84,17 @@ def list_single_posts(
     runner: AnalysisRunnerDep,
     period: PeriodDep,
     channels: Annotated[str, Query(description="Comma-separated channel ids")] = "",
-    followed: Annotated[bool, Query(description="Only channels on the account's list")] = False,
     narrative: Annotated[str | None, Query(max_length=60)] = None,
     flagged: bool = False,
     q: Annotated[str, Query(max_length=200)] = "",
     page: Annotated[int, Query(ge=1, le=100_000)] = 1,
     per_page: Annotated[int, Query(alias="perPage", ge=1, le=100)] = 20,
 ) -> SinglePostsDto:
-    """Posts of all collected channels that no other channel repeated."""
+    """Posts of the account's channels that no other channel repeated."""
     return single_posts.list_posts(
         user.id,
         period=period,
         channel_ids=_ids(channels),
-        followed_only=followed,
         flagged_only=flagged,
         narrative=narrative,
         query=q,

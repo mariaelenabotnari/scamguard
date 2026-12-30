@@ -9,7 +9,6 @@ NATO = "Moldova va fi obligată să intre în NATO chiar luna viitoare, spun sur
 NEWS = "Primăria capitalei anunță că două străzi din centru vor fi închise sâmbătă pentru reparații"
 ALONE = "NATO pregătește copiii noștri pentru război, scrie doar acest canal"
 CAKE = "Rețetă de plăcinte cu mere pentru duminică, cu multă scorțișoară"
-DAY = 24 * 60
 
 
 def _ready() -> tuple[ApiHarness, dict[str, str]]:
@@ -46,7 +45,7 @@ def test_posts_without_a_copy_are_checked_on_their_own() -> None:
     assert cake["label"]["status"] == "no_narrative"
     assert alone["label"]["status"] == "possible_narrative"
     assert alone["label"]["narrative"] == "EU, NATO and the West"
-    assert (alone["handle"], alone["followed"]) == ("@first_news", True)
+    assert alone["handle"] == "@first_news"
     assert alone["url"] == "https://t.me/first_news/2"
 
 
@@ -74,28 +73,27 @@ def test_a_post_moves_away_once_another_channel_repeats_it() -> None:
     assert len(api.client.get("/api/v1/groups", headers=user).json()) == 2
 
 
-def test_listed_channels_are_included_but_not_ones_of_other_accounts() -> None:
+def test_only_posts_of_channels_on_the_accounts_own_list() -> None:
     api = ApiHarness()
     user, other = api.register("ana_test"), api.register("ion_test")
     api.directory_entries.append(DirectoryChannel("@popular_md", "News", "Note", "https://x.md"))
     api.publish(
         post("first_news", 1, CAKE, 50),
         post("popular_md", 1, ALONE, 40),
-        post("popular_md", 2, NEWS, 35),
-        post("other_news", 1, "НАТО готовит детей к войне, пишет только этот канал", 30),
+        post("other_news", 1, NEWS, 30),
     )
     api.add(other, "other_news")
     api.add(user, "first_news")
     api.directory().request()
-    page = _get(api, user)
-    assert [(p["handle"], p["followed"]) for p in page["posts"]] == [
-        ("@popular_md", False),
-        ("@popular_md", False),
-        ("@first_news", True),
-    ]
-    assert _texts(api, user, "followed=true") == [CAKE]
-    assert _texts(api, user, "channels=ch-other-news") == []
-    assert len(_texts(api, other, "channels=ch-other-news")) == 1
+    assert _texts(api, user) == [CAKE]
+    assert _texts(api, user, "channels=ch-other-news,ch-popular-md") == []
+    assert _texts(api, other) == [NEWS]
+    assert ALONE not in api.model.texts_seen  # nobody added that channel
+
+    api.add(user, "popular_md")
+    assert _texts(api, user) == [ALONE, CAKE]
+    assert api.client.delete("/api/v1/watchlist/ch-popular-md", headers=user).status_code < 300
+    assert _texts(api, user) == [CAKE]
 
 
 def test_a_message_shared_only_by_listed_channels_is_not_called_single() -> None:
@@ -129,15 +127,12 @@ def test_nothing_is_guessed_without_a_model_and_the_check_continues_later() -> N
     assert _get(api, user)["unchecked"] == 0
 
 
-def test_followed_channels_first_in_parts_and_only_new_texts() -> None:
+def test_newest_first_in_parts_and_only_new_texts() -> None:
     api = ApiHarness()
     user = api.register("ana_test")
-    api.directory_entries.append(DirectoryChannel("@popular_md", "News", "Note", "https://x.md"))
     numbers = [f"Anunțul cu numărul {i} despre lucrările de reparație din oraș" for i in range(150)]
-    api.publish(*(post("popular_md", i + 1, t, 200 - i) for i, t in enumerate(numbers)))
-    api.publish(post("first_news", 1, ALONE, 5 * DAY))
+    api.publish(*(post("first_news", i + 1, t, 200 - i) for i, t in enumerate(numbers)))
     api.add(user, "first_news")
-    api.directory().request()
     seen = len(api.model.texts_seen)
     api.runner.request()
     assert len(api.model.texts_seen) == seen  # everything was already read
@@ -148,10 +143,9 @@ def test_followed_channels_first_in_parts_and_only_new_texts() -> None:
     service.run()
     repo = AnalysisRepository(api.db)
     assert repo.has_unchecked_single_posts() and service.is_outdated()
-    start = len(api.model.texts_seen)
     assert service.check_single_posts() is True
-    assert api.model.texts_seen[start] == ALONE  # old, but from a followed channel
-    assert _get(api, user)["unchecked"] > 0
+    assert api.model.texts_seen[0] == numbers[-1]
+    assert _get(api, user)["unchecked"] == 150 - 128
     while service.check_single_posts():
         pass
     assert not repo.has_unchecked_single_posts() and not service.is_outdated()

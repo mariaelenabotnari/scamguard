@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 logger = get_logger("analysis")
 
 # Bump when matching, labelling or scoring changes: stored results are then computed again.
-ENGINE_VERSION = "6"
+ENGINE_VERSION = "7"
 UNFINISHED = "unfinished"
 ANALYSED_DAYS = 60
 SCORED_DAYS = 30
@@ -157,10 +157,12 @@ class AnalysisService:
         self._repo.save(labelled, risks, {g.id: alert_severity(g.group) for g in flagged})
         if engine != UNFINISHED:  # Until then a copy in other words may still turn up.
             repeated = {p.id for g in all_groups for p in g.posts}
-            self._save_single_posts([p for p in posts if p.id not in repeated], followed)
+            self._save_single_posts(
+                [p for p in posts if p.channel_id in followed and p.id not in repeated]
+            )
         self._repo.record_run(engine, len(posts), len(labelled), len(flagged))
 
-    def _save_single_posts(self, posts: list[Post], followed: set[str]) -> None:
+    def _save_single_posts(self, posts: list[Post]) -> None:
         """Labels from earlier runs are used at once; the rest waits for `check_single_posts`."""
         long_enough = [p for p in posts if len(clean_for_model(p.text)) >= MIN_SINGLE_LENGTH]
         hashes = [_hash(p.text) for p in long_enough]
@@ -173,12 +175,9 @@ class AnalysisService:
                 for post, h in zip(long_enough, hashes, strict=True)
             ]
         )
-        # The channels people follow come first, and the newest posts before older ones.
-        order = sorted(
-            zip(long_enough, hashes, strict=True),
-            key=lambda item: (item[0].channel_id not in followed, -item[0].posted_at),
-        )
-        self._unread = {h: post.text for post, h in order if h not in labels}
+        # `posts` starts with the oldest; the newest are checked first.
+        newest_first = zip(reversed(long_enough), reversed(hashes), strict=True)
+        self._unread = {h: post.text for post, h in newest_first if h not in labels}
 
     def check_single_posts(self) -> bool:
         """Labels the next posts without a copy. False when there is nothing left to do."""

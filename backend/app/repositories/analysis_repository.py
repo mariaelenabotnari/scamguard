@@ -50,7 +50,6 @@ class SinglePostFilter:
     user_id: str
     period: Period = ALL_TIME
     channel_ids: tuple[str, ...] = ()
-    followed_only: bool = False
     flagged_only: bool = False
     narrative: str | None = None
     query: str = ""
@@ -352,7 +351,7 @@ class AnalysisRepository:
         source, values = self._single_posts(wanted)
         return self._conn.execute(
             f"""
-            SELECT s.*, w.handle, w.title, m.post_link, u.user_id IS NOT NULL AS followed,
+            SELECT s.*, w.handle, w.title, m.post_link,
                    COALESCE(t.raw_text, n.normalised_text) AS text
             {source}
             ORDER BY s.posted_at DESC, s.message_id
@@ -362,16 +361,15 @@ class AnalysisRepository:
         ).fetchall()
 
     def _single_posts(self, wanted: SinglePostFilter) -> tuple[str, tuple[object, ...]]:
-        """FROM and WHERE for the posts an account can see."""
+        """FROM and WHERE for posts of the channels on the account's list."""
         source = """
             FROM single_posts s
             JOIN messages m ON m.id = s.message_id
             JOIN message_norm n ON n.message_id = s.message_id
             JOIN watchlist_channels w ON w.id = s.channel_id
+            JOIN user_channels u ON u.channel_id = s.channel_id AND u.user_id = ?
             LEFT JOIN message_texts t ON t.message_id = s.message_id
-            LEFT JOIN user_channels u ON u.channel_id = s.channel_id AND u.user_id = ?
             WHERE s.posted_at >= ? AND s.posted_at < ?
-              AND (w.in_directory = 1 OR u.user_id IS NOT NULL)
               -- While an analysis runs, a copy can already have been found.
               AND NOT EXISTS (SELECT 1 FROM post_group_posts p WHERE p.message_id = s.message_id)
         """
@@ -379,8 +377,6 @@ class AnalysisRepository:
         if wanted.channel_ids:
             source += f" AND s.channel_id IN ({','.join('?' * len(wanted.channel_ids))})"
             values += wanted.channel_ids
-        if wanted.followed_only:
-            source += " AND u.user_id IS NOT NULL"
         if wanted.flagged_only:
             source += " AND s.is_flagged = 1"
         if wanted.narrative:

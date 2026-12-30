@@ -19,7 +19,6 @@ class SinglePostService:
         *,
         period: Period,
         channel_ids: Sequence[str] = (),
-        followed_only: bool = False,
         flagged_only: bool = False,
         narrative: str | None = None,
         query: str = "",
@@ -27,13 +26,11 @@ class SinglePostService:
         per_page: int = 20,
         checking: bool = False,
     ) -> SinglePostsDto:
-        """Newest first. Shows the account's channels and the built-in list, never a channel that
-        only another account follows."""
+        """Newest first, and only from channels on the account's list."""
         wanted = SinglePostFilter(
             user_id=user_id,
             period=period,
             channel_ids=tuple(channel_ids),
-            followed_only=followed_only,
             flagged_only=flagged_only,
             narrative=narrative,
             query=query,
@@ -50,7 +47,6 @@ class SinglePostService:
                     channel_id=str(r["channel_id"]),
                     handle=str(r["handle"]),
                     title=str(r["title"]),
-                    followed=bool(r["followed"]),
                     posted_at=display_time(int(r["posted_at"])),
                     text=str(r["text"]),
                     label=label_dto(r),

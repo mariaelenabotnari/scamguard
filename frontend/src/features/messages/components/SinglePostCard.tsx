@@ -10,19 +10,12 @@ export function SinglePostCard({ post }: { post: SinglePostDto }) {
       <article aria-label={`Post of ${post.handle}`}>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-brand-100 px-5 py-3">
           <h3 className="text-sm font-bold text-ink-primary">
-            {post.followed ? (
-              <Link
-                to={`/channels/${post.channelId}`}
-                className="hover:text-brand-700 hover:underline"
-              >
-                {post.handle}
-              </Link>
-            ) : (
-              <>
-                {post.handle}{' '}
-                <span className="text-xs font-medium text-ink-muted">not on your list</span>
-              </>
-            )}
+            <Link
+              to={`/channels/${post.channelId}`}
+              className="hover:text-brand-700 hover:underline"
+            >
+              {post.handle}
+            </Link>
           </h3>
           <NarrativeBadge label={post.label} />
         </div>
