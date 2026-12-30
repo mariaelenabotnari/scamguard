@@ -23,18 +23,37 @@ class LoginInputDto(BaseModel):
     password: str
 
 
+class CodeChallengeDto(BaseModel):
+    """The password was right; the code sent by email is still needed."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    challenge_id: str = Field(..., alias="challengeId")
+    email: str = Field(..., description="Partly hidden, e.g. m***@example.com")
+    expires_in_seconds: int = Field(..., alias="expiresInSeconds")
+    resend_in_seconds: int = Field(..., alias="resendInSeconds")
+
+
+class VerifyCodeInputDto(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    challenge_id: str = Field(..., alias="challengeId", max_length=100)
+    code: str = Field(..., max_length=20)
+
+
+class ResendCodeInputDto(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    challenge_id: str = Field(..., alias="challengeId", max_length=100)
+
+
 class AuthSessionDto(BaseModel):
+    """The refresh token is not here: it travels only in an HttpOnly cookie."""
+
     model_config = ConfigDict(populate_by_name=True)
 
     access_token: str = Field(..., alias="accessToken")
-    refresh_token: str = Field(..., alias="refreshToken")
     user: AuthUserDto
-
-
-class RefreshTokenInputDto(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
-
-    refresh_token: str = Field(..., alias="refreshToken")
 
 
 class SystemParametersDto(BaseModel):

@@ -124,6 +124,11 @@ class TokenManager:
             algorithm="HS256",
         )
 
+    def hash_code(self, code_id: str, code: str) -> str:
+        """Keyed, because a plain hash of 6 digits can be undone by trying all of them."""
+        message = f"email-code:{code_id}:{code}".encode()
+        return hmac.new(self._secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
+
     def verify_token(self, token: str, expected_type: TokenType = "access") -> dict[str, str]:
         try:
             claims = jwt.decode(

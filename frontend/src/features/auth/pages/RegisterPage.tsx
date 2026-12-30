@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { Button, Input } from '../../../components/ui';
-import type { RegisterInputDto } from '../../../dtos/auth.dto';
+import type { CodeChallengeDto, RegisterInputDto } from '../../../dtos/auth.dto';
 import { ApiError } from '../../../lib/api/http-client';
 import { authService, type IAuthService } from '../../../services/auth.service';
 import { AuthLayout } from '../components/AuthLayout';
+import { CodeStep } from '../components/CodeStep';
 import { PasswordInput } from '../components/PasswordInput';
 import { validateRegistration, type RegisterErrors } from '../validation';
 
@@ -16,6 +17,7 @@ export function RegisterPage({ service = authService }: RegisterPageProps) {
   const [fieldErrors, setFieldErrors] = useState<RegisterErrors>({});
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [challenge, setChallenge] = useState<CodeChallengeDto | null>(null);
 
   const fieldProps = (name: keyof RegisterInputDto) => ({
     value: form[name],
@@ -40,20 +42,28 @@ export function RegisterPage({ service = authService }: RegisterPageProps) {
 
     setIsSubmitting(true);
     try {
-      await service.register({
-        email: form.email.trim(),
-        username: form.username.trim(),
-        password: form.password,
-      });
+      setChallenge(
+        await service.register({
+          email: form.email.trim(),
+          username: form.username.trim(),
+          password: form.password,
+        }),
+      );
     } catch (err) {
       const fields = err instanceof ApiError ? err.fields : {};
       setFieldErrors(fields);
       if (Object.keys(fields).length === 0) {
         setError(err instanceof Error ? err.message : 'Could not create the account.');
       }
-      setIsSubmitting(false);
     }
+    setIsSubmitting(false);
   };
+
+  if (challenge) {
+    return (
+      <CodeStep challenge={challenge} service={service} onStartAgain={() => setChallenge(null)} />
+    );
+  }
 
   return (
     <AuthLayout

@@ -17,6 +17,17 @@ services:
       timeout: 5s
       retries: 5
 
+  # A test inbox for the login codes, on http://localhost:8025. Used until SMTP_HOST is set in .env;
+  # nothing it receives leaves this computer.
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    container_name: scamguard-mailpit
+    restart: unless-stopped
+    environment:
+      MP_SMTP_BIND_ADDR: 0.0.0.0:587
+    ports:
+      - "127.0.0.1:8025:8025"
+
   backend:
     build:
       context: ./backend
@@ -32,6 +43,7 @@ services:
     environment:
       SQLITE_PATH: /app/data/scamguard.db
       NARRATIVE_MODEL_DIR: /models/transformer_v2/best
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
     volumes:
       - ./sessions:/app/sessions
       - backend_data:/app/data
@@ -42,6 +54,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      mailpit:
+        condition: service_started
 
   frontend:
     build:

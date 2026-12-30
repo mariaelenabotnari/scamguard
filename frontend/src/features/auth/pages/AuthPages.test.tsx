@@ -8,6 +8,13 @@ function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status });
 }
 
+const CHALLENGE = {
+  challengeId: 'challenge-1',
+  email: 'm***@example.com',
+  expiresInSeconds: 600,
+  resendInSeconds: 60,
+};
+
 function fill(label: RegExp, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
@@ -30,12 +37,24 @@ describe('Login and register', () => {
     expect(screen.getByLabelText(/email or username/i)).toHaveValue('');
     expect(screen.getByLabelText(/^password$/i)).toHaveValue('');
 
-    fetchMock.mockResolvedValueOnce(json(200, TEST_SESSION));
+    fetchMock.mockResolvedValueOnce(json(202, CHALLENGE));
     fill(/email or username/i, ' maria ');
     fill(/^password$/i, 'secret-123');
     fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
 
+    expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeInTheDocument();
+    expect(sessionStore.get()).toBeNull();
+    fetchMock.mockResolvedValueOnce(json(200, TEST_SESSION));
+    fill(/^code$/i, '123 456');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
     expect(await screen.findByRole('heading', { name: 'Repeated messages' })).toBeInTheDocument();
+    const [verifyUrl, verifyInit] = fetchMock.mock.calls[1];
+    expect(verifyUrl).toMatch(/\/auth\/code\/verify$/);
+    expect(JSON.parse(String(verifyInit?.body))).toEqual({
+      challengeId: 'challenge-1',
+      code: '123456',
+    });
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toMatch(/\/auth\/login$/);
     expect(JSON.parse(String(init?.body))).toEqual({
@@ -92,13 +111,54 @@ describe('Login and register', () => {
     expect(screen.getByLabelText(/username/i)).toHaveAttribute('aria-invalid', 'true');
   });
 
-  it('logs in right after registering', async () => {
-    fetchMock.mockResolvedValueOnce(json(201, TEST_SESSION));
+  it('shows why a code was refused, and can start again', async () => {
+    fetchMock.mockResolvedValueOnce(json(202, CHALLENGE));
+    renderRoutes('/login');
+    fill(/email or username/i, 'maria');
+    fill(/^password$/i, 'secret-123');
+    fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+    expect(await screen.findByText('m***@example.com')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /new code in 60 s/i })).toBeDisabled();
+
+    fill(/^code$/i, '12');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter the 6 digits from the email.');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const message = 'That code is not right. 4 tries left.';
+    fetchMock.mockResolvedValueOnce(json(400, { error: { code: 'INVALID_CODE', message } }));
+    fill(/^code$/i, '000000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(message));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start again' }));
+    expect(screen.getByRole('heading', { name: 'Log in' })).toBeInTheDocument();
+  });
+
+  it('sends a new code once the wait is over', async () => {
+    fetchMock.mockResolvedValueOnce(json(202, { ...CHALLENGE, resendInSeconds: 0 }));
+    renderRoutes('/login');
+    fill(/email or username/i, 'maria');
+    fill(/^password$/i, 'secret-123');
+    fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+    fetchMock.mockResolvedValueOnce(json(202, CHALLENGE));
+    fireEvent.click(await screen.findByRole('button', { name: 'Send a new code' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('A new code is on its way.');
+    expect(screen.getByRole('button', { name: /new code in 60 s/i })).toBeDisabled();
+    expect(fetchMock.mock.calls[1][0]).toMatch(/\/auth\/code\/resend$/);
+  });
+
+  it('logs in after registering and entering the code', async () => {
+    fetchMock.mockResolvedValueOnce(json(202, CHALLENGE));
     renderRoutes('/register');
     fill(/email/i, 'maria@example.com');
     fill(/username/i, 'maria');
     fill(/^password$/i, 'long-enough-1');
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeInTheDocument();
+    fetchMock.mockResolvedValueOnce(json(200, TEST_SESSION));
+    fill(/^code$/i, '123456');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(await screen.findByRole('heading', { name: 'Channels' })).toBeInTheDocument();
   });
 

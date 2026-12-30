@@ -3,7 +3,6 @@ import { sessionStore } from '../lib/api/session';
 
 export const TEST_SESSION: AuthSessionDto = {
   accessToken: 'access-1',
-  refreshToken: 'refresh-1',
   user: {
     id: 'usr-1',
     email: 'maria@example.com',

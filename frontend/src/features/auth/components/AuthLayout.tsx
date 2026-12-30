@@ -5,7 +5,7 @@ import { Card, Logo } from '../../../components/ui';
 export interface AuthLayoutProps {
   title: string;
   error: string | null;
-  footer: { text: string; linkLabel: string; to: string };
+  footer?: { text: string; linkLabel: string; to: string };
   children: React.ReactNode;
 }
 
@@ -32,12 +32,18 @@ export function AuthLayout({ title, error, footer, children }: AuthLayoutProps) 
         {children}
       </Card>
 
-      <p className="mt-6 text-sm text-ink-secondary">
-        {footer.text}{' '}
-        <Link to={footer.to} state={state} className="font-semibold text-brand-700 hover:underline">
-          {footer.linkLabel}
-        </Link>
-      </p>
+      {footer ? (
+        <p className="mt-6 text-sm text-ink-secondary">
+          {footer.text}{' '}
+          <Link
+            to={footer.to}
+            state={state}
+            className="font-semibold text-brand-700 hover:underline"
+          >
+            {footer.linkLabel}
+          </Link>
+        </p>
+      ) : null}
     </main>
   );
 }
