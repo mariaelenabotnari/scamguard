@@ -113,7 +113,7 @@ for lang in ['ro', 'ru']:
     print(lang, f'done ({time.time()-t0:.0f}s)')
 SPLITS = {n: [r for r in POOL if r['split'] == n and not r.get('needs_translation')] for n in ['train', 'val', 'test']}
 SPLITS.update(EVAL)
-SPLITS['train'] = SPLITS['train'] + TG_TRAIN * 3   # real Telegram hard negatives, x3 because they are few
+SPLITS['train'] = SPLITS['train'] + TG_TRAIN   # real Telegram posts, each one once
 SPLITS['telegram_calib'] = TG_CALIB
 print('train rows incl. Telegram:', len(SPLITS['train']))
 for name in ['train', 'val', 'test']:
