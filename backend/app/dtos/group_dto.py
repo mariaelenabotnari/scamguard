@@ -111,8 +111,6 @@ class SinglePostDto(CamelModel):
     channel_id: str
     handle: str
     title: str
-    # False for channels of the built-in list that the account doesn't follow.
-    followed: bool
     posted_at: str
     text: str
     label: NarrativeLabelDto

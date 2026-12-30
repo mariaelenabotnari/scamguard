@@ -1,7 +1,6 @@
 /** The time the account looks at. It is the same on every page. */
 export type Period =
   | { kind: 'days'; days: number }
-  | { kind: 'all' }
   /** Dates like 2026-12-01, both included. */
   | { kind: 'dates'; from: string; to: string };
 
@@ -12,7 +11,6 @@ export const PERIOD_OPTIONS: readonly { period: Period; label: string }[] = [
   { period: { kind: 'days', days: 3 }, label: '3 days' },
   { period: { kind: 'days', days: 7 }, label: '7 days' },
   { period: { kind: 'days', days: 30 }, label: '30 days' },
-  { period: { kind: 'all' }, label: 'All time' },
 ];
 
 const FIRST_DATE = '2013-01-01'; // the year Telegram started
@@ -42,13 +40,13 @@ export function datesProblem(from: string, to: string): string | null {
 export function toDates(period: Period): Period {
   if (period.kind === 'dates') return period;
   const to = today();
-  return { kind: 'dates', from: daysBefore(to, period.kind === 'days' ? period.days : 30), to };
+  return { kind: 'dates', from: daysBefore(to, period.days), to };
 }
 
-/** The API's filter for a period; empty for all time. */
+/** The API's filter for a period. */
 export function periodParams(period: Period): Record<string, string> {
   if (period.kind === 'dates') return { from: period.from, to: period.to };
-  return period.kind === 'days' ? { days: String(period.days) } : {};
+  return { days: String(period.days) };
 }
 
 export function isSamePeriod(a: Period, b: Period): boolean {
@@ -59,7 +57,6 @@ export function isSamePeriod(a: Period, b: Period): boolean {
 export function parsePeriod(saved: string | null): Period {
   try {
     const value = JSON.parse(saved ?? 'null') as Partial<Record<string, unknown>> | null;
-    if (value?.kind === 'all') return { kind: 'all' };
     if (value?.kind === 'dates') {
       const [from, to] = [String(value.from), String(value.to)];
       return datesProblem(from, to) ? DEFAULT_PERIOD : { kind: 'dates', from, to };

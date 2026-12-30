@@ -15,14 +15,14 @@ import { useSinglePosts } from '../useSinglePosts';
 
 const PER_PAGE = 10;
 
-/** Posts that only one channel published, from all collected channels. */
+/** Posts that only one of the account's channels published. */
 export function SinglePostsPage() {
   const [period] = usePeriod();
   const [params, setParams] = useSearchParams();
   const top = useRef<HTMLDivElement>(null);
 
   const show = params.get('show') ?? 'flagged';
-  const from = params.get('from') ?? 'all'; // "all", "mine" or the id of one channel
+  const from = params.get('from') ?? 'all'; // or the id of one channel
   const search = params.get('q') ?? '';
   const query = useDeferredValue(search);
   const page = Math.max(1, Math.floor(Number(params.get('page'))) || 1);
@@ -42,8 +42,7 @@ export function SinglePostsPage() {
   const channels = useQuery({ queryKey: ['channels'], queryFn: channelService.list });
   const posts = useSinglePosts({
     period,
-    channelId: from === 'all' || from === 'mine' ? undefined : from,
-    followedOnly: from === 'mine',
+    channelId: from === 'all' ? undefined : from,
     flaggedOnly: show !== 'all',
     narrative: show === 'all' || show === 'flagged' ? undefined : show,
     query,
@@ -56,7 +55,7 @@ export function SinglePostsPage() {
       <div className="mx-auto max-w-4xl space-y-6">
         <PageHeader
           title="Posted by one channel"
-          description="Posts that no other collected channel repeated. Each one is checked on its own."
+          description="Posts of your channels that no other channel repeated. Each one is checked on its own."
         />
         <PeriodPicker onChange={() => update({}, { replace: true })} />
         <Card padding="sm" className="grid grid-cols-1 gap-3 lg:grid-cols-3">
@@ -72,12 +71,8 @@ export function SinglePostsPage() {
             value={from}
             onChange={(e) => update({ from: e.target.value === 'all' ? '' : e.target.value })}
             options={[
-              { value: 'all', label: 'All collected channels' },
-              { value: 'mine', label: 'All channels on my list' },
-              {
-                label: 'Only this channel',
-                options: (channels.data ?? []).map((c) => ({ value: c.id, label: c.handle })),
-              },
+              { value: 'all', label: 'All my channels' },
+              ...(channels.data ?? []).map((c) => ({ value: c.id, label: c.handle })),
             ]}
           />
           <Select

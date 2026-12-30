@@ -8,7 +8,6 @@ import { channelService } from '../../../services/channel.service';
 import { GroupList } from '../../messages/components/GroupList';
 import { formatDuration, plural } from '../../messages/wording';
 import { OnlyThisChannel } from '../components/OnlyThisChannel';
-import { RiskBadge } from '../components/RiskBadge';
 import { RiskCard } from '../components/RiskCard';
 
 export function ChannelDetailPage() {
@@ -42,9 +41,8 @@ export function ChannelDetailPage() {
                 ]
                   .filter(Boolean)
                   .join(' · ')}
-                actions={<RiskBadge risk={data.risk} />}
               />
-              <RiskCard risk={data.risk} />
+              <RiskCard risk={data.risk} channelId={data.id} />
               {data.partners.length > 0 ? (
                 <Card className="space-y-3">
                   <h2 className="text-sm font-bold text-ink-primary">Posts the same messages as</h2>

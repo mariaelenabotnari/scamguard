@@ -11,7 +11,7 @@ const reply = (changes: object) => ({
 describe('Posted by one channel', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('starts with the possible disinformation of all collected channels', async () => {
+  it('starts with the possible disinformation of all channels on the list', async () => {
     const { requests } = renderApp('/single-posts');
     const card = within((await screen.findAllByRole('article'))[0]);
     expect(card.getByText(post.text)).toBeInTheDocument();
@@ -30,8 +30,6 @@ describe('Posted by one channel', () => {
     await screen.findByRole('option', { name: '@first_news' });
     const choose = (label: string, value: string) =>
       fireEvent.change(screen.getByLabelText(label), { target: { value } });
-    choose('Which channels', 'mine');
-    await waitFor(() => expect(requests[requests.length - 1]).toContain('followed=true'));
     choose('Which channels', 'ch-first-news');
     await waitFor(() =>
       expect(requests[requests.length - 1]).toContain('channels=ch-first-news&flagged=true'),
@@ -63,12 +61,6 @@ describe('Posted by one channel', () => {
     renderApp('/single-posts', reply({ total: 0, posts: [], unchecked: 1 }));
     expect(await screen.findByText('1 post not checked yet.')).toBeInTheDocument();
     expect(screen.getByText('No posts found')).toBeInTheDocument();
-  });
-
-  it('does not link to a channel that is not on the list', async () => {
-    renderApp('/single-posts', reply({ total: 1, posts: [{ ...post, followed: false }] }));
-    expect(await screen.findByText('not on your list')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: post.handle })).toBeNull();
   });
 
   it("is also on the channel's own page", async () => {

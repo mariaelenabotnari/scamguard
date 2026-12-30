@@ -4,22 +4,21 @@ export type WatchlistStatus = 'active' | 'paused';
 /** `unknown`: nothing analysed yet, or no narrative model installed on the server. */
 export type RiskBand = 'low' | 'medium' | 'high' | 'unknown';
 
-export interface RiskPointsDto {
-  narratives: number;
-  partners: number;
-  speed: number;
-  sharedPosts: number;
-}
-
 export interface ChannelRiskDto {
   score: number;
   band: RiskBand;
   summary: string;
-  points: RiskPointsDto;
   postsCount: number;
   sharedGroupsCount: number;
   flaggedGroupsCount: number;
   mainNarrative: string | null;
+  /** Posts that other channels published too, and those of them that are possible disinformation. */
+  sharedPostsCount: number;
+  flaggedPostsCount: number;
+  /** The channel that repeatedly posted the same possible disinformation. */
+  topPartner: string | null;
+  topPartnerCount: number;
+  typicalGapSeconds: number | null;
 }
 
 export interface FollowedChannelDto {

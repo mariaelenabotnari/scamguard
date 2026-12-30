@@ -25,7 +25,6 @@ function toQuery(filter: GroupFilterDto): string {
 function toSinglePostsQuery(filter: SinglePostFilterDto): string {
   const params = new URLSearchParams(periodParams(filter.period));
   if (filter.channelId) params.set('channels', filter.channelId);
-  if (filter.followedOnly) params.set('followed', 'true');
   if (filter.narrative) params.set('narrative', filter.narrative);
   if (filter.flaggedOnly) params.set('flagged', 'true');
   if (filter.query?.trim()) params.set('q', filter.query.trim());

@@ -20,6 +20,8 @@ def test_a_channel_pushing_narratives_with_the_same_partner_is_high_risk() -> No
     assert "5 of 5 messages" in risk.summary
     assert "@b posted 5 of them too" in risk.summary
     assert risk.main_narrative == "eu_nato_west"
+    assert (risk.shared_posts_count, risk.flagged_posts_count) == (5, 5)
+    assert (risk.top_partner, risk.top_partner_count, risk.typical_gap_seconds) == ("@b", 5, 120)
 
 
 def test_copying_ordinary_news_all_day_stays_low() -> None:
@@ -39,6 +41,7 @@ def test_one_flagged_message_is_not_enough_for_a_warning() -> None:
     risk = _score([_message({"a": 0, "b": 30}, True)])
     assert risk.band == "low"
     assert risk.points.partners == 0
+    assert (risk.top_partner, risk.typical_gap_seconds) == (None, 30)
 
 
 def test_more_flagged_messages_never_lower_the_score() -> None:

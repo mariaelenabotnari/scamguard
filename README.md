@@ -29,7 +29,7 @@ It gathers evidence for a person to check. "Possible disinformation" means a mes
 - **Repeated messages**: each message that several channels posted is shown once, with who posted it, when, and which words were changed.
 - **Labels**: a fine-tuned multilingual model marks possible disinformation and its topic.
 - **Suggested channels**: the app also downloads a built-in list of 145 Moldovan channels and, on their own page, suggests the ones that post the same messages as yours.
-- **Risk score** from 0 to 100 per channel, with the parts it is made of.
+- **Risk level** per channel (low, medium or high), with a picture of what it posts.
 - **Notifications, search and export** (CSV or JSON).
 
 ## How it works
