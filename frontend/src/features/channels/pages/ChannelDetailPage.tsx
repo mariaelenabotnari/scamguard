@@ -4,52 +4,11 @@ import { AppShell } from '../../../components/layout';
 import { PageHeader } from '../../../components/PageHeader';
 import { QueryState } from '../../../components/QueryState';
 import { Card, EmptyState, Icon } from '../../../components/ui';
-import type { ChannelRiskDto } from '../../../dtos/channel.dto';
 import { channelService } from '../../../services/channel.service';
 import { GroupList } from '../../messages/components/GroupList';
 import { formatDuration, plural } from '../../messages/wording';
 import { RiskBadge } from '../components/RiskBadge';
-import { ScoreTrend } from '../components/ScoreTrend';
-
-const PARTS: readonly { key: keyof ChannelRiskDto['points']; label: string; max: number }[] = [
-  { key: 'narratives', label: 'Shares possible disinformation', max: 50 },
-  { key: 'partners', label: 'Same partner again and again', max: 20 },
-  { key: 'speed', label: 'Posted close together', max: 15 },
-  { key: 'sharedPosts', label: 'Part of its posts that is shared', max: 15 },
-];
-
-function RiskCard({ risk, history }: { risk: ChannelRiskDto; history: readonly number[] }) {
-  return (
-    <Card className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-sm font-bold text-ink-primary">Risk score, last 30 days</h2>
-        <ScoreTrend scores={history} label="Daily risk score" />
-      </div>
-      <p className="text-sm text-ink-secondary">{risk.summary}</p>
-      {risk.band !== 'unknown' ? (
-        <dl className="space-y-2.5">
-          {PARTS.map(({ key, label, max }) => (
-            <div
-              key={key}
-              className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 text-xs"
-            >
-              <dt className="text-ink-secondary">{label}</dt>
-              <dd className="font-semibold text-ink-primary">
-                {risk.points[key]} of {max}
-              </dd>
-              <div aria-hidden="true" className="col-span-2 h-1.5 rounded-full bg-brand-100">
-                <div
-                  className="h-full rounded-full bg-brand-600"
-                  style={{ width: `${(risk.points[key] / max) * 100}%` }}
-                />
-              </div>
-            </div>
-          ))}
-        </dl>
-      ) : null}
-    </Card>
-  );
-}
+import { RiskCard } from '../components/RiskCard';
 
 export function ChannelDetailPage() {
   const { channelId = '' } = useParams<{ channelId: string }>();
@@ -84,7 +43,7 @@ export function ChannelDetailPage() {
                   .join(' · ')}
                 actions={<RiskBadge risk={data.risk} />}
               />
-              <RiskCard risk={data.risk} history={data.scoreHistory} />
+              <RiskCard risk={data.risk} />
               {data.partners.length > 0 ? (
                 <Card className="space-y-3">
                   <h2 className="text-sm font-bold text-ink-primary">Posts the same messages as</h2>

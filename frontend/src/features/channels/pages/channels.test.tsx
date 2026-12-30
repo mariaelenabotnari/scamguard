@@ -105,7 +105,13 @@ describe('Channels', () => {
     const detail = API['/watchlist/ch-first-news'];
     renderApp('/channels/ch-first-news');
     expect(await screen.findByRole('heading', { name: detail.title })).toBeInTheDocument();
-    expect(screen.getByText(`${detail.risk.points.narratives} of 50`)).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', {
+        name: `Why the risk score is ${detail.risk.score} out of 100`,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(`${detail.risk.points.narratives} of 50 points`)).toBeInTheDocument();
+    expect(screen.getByText('It posts possible disinformation')).toBeInTheDocument();
     expect(screen.getByText('Posts the same messages as')).toBeInTheDocument();
     expect(screen.getAllByRole('article')).toHaveLength(detail.groups.length);
   });
