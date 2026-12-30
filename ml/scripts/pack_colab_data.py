@@ -7,11 +7,12 @@ The zip is git-ignored (datasets are not committed). Contains only data rows alr
 from __future__ import annotations
 
 import argparse
+import shutil
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SPLITS = ["pool_all", "translations", "gold", "telegram_labeled_400", "telegram_llm_labeled_150", "telegram_extra_train", "telegram_extra_calib", "telegram_collected_train", "telegram_collected_calib"]  # v2 files; build with build_v2_dataset.py
+SPLITS = ["pool_all", "translations", "gold", "telegram_llm_labeled_150", "telegram_extra_train", "telegram_extra_calib", "telegram_collected_train", "telegram_collected_calib", "telegram_model_choice"]  # v2 files; build with build_v2_dataset.py
 
 
 def main() -> None:
@@ -37,6 +38,9 @@ def main() -> None:
     with zipfile.ZipFile(out) as zf:
         for n in zf.namelist():
             (flat / Path(n).name).write_bytes(zf.read(n))
+    notebook = ROOT / "notebooks" / "scamguard_train_v2_colab.ipynb"
+    shutil.copyfile(notebook, out.parent / notebook.name)
+    print("notebook to upload:", out.parent / notebook.name)
     print("loose files for upload without zip:", flat)
     print(f"wrote {out} ({out.stat().st_size / 1e6:.1f} MB)")
 

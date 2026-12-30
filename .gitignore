@@ -82,9 +82,16 @@ ml/data/labeling/telegram_extra_770.json
 
 # Collected posts and labels (local training data)
 ml/data/collection/raw/
+ml/data/collection/history/
+ml/data/collection/channels_history.txt
+ml/data/collection/test_week/
+ml/data/collection/channels_topics*.txt
 ml/data/collection/labels.jsonl
+ml/data/collection/labels.backup*.jsonl
 ml/data/collection/channels.txt
 ml/data/collection/.collector_session*
+ml/data/collection/.known_channels.json
+ml/data/collection/.topics_session*
 ml/data/collection/candidates*.txt
 ml/data/collection/queries.txt
 ml/data/collection/batches/

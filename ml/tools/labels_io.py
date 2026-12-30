@@ -17,6 +17,17 @@ LABELS = COLLECTION / "labels.jsonl"
 # Reserved for the test set, so the test covers channels the model has never seen.
 HELDOUT_CHANNELS = {"smuglianka", "briefmd", "megavata", "moldavskiyefir", "pandorapmr", "moldova_cenzura"}
 
+# Their week of 20-27 December 2026 was used to test the model on unseen channels, so they stay out of training too.
+TEST_WEEK_CHANNELS = {"canal5ru", "kpmoldova", "tv8md", "enewsmd", "vedomostimd", "salutmd"}
+
+# Used only to pick the best version of the model during training. Moldovan news and propaganda channels, never trained on.
+MODEL_CHOICE_CHANNELS = {"kotletipmr", "dimoglonina", "moldavskii_piston", "tokanamd",
+                         "jurnal_tv", "newsmdv", "balti_newsmd", "latebuimistru"}
+
+# Channels from other countries. Their posts were labelled earlier, but the model is trained on Moldovan channels only.
+OUTSIDE_CHANNELS = {"tsargradtv", "delyagin", "khazinml", "legitimniy", "rvssu", "katasonovvu", "activenewsro",
+                    "r3mediaro", "sensible_person", "videocenzurate"}
+
 CATEGORIES = {
     10: "Benign / not disinformation", 1: "War in Ukraine / Russia justification", 2: "Anti-EU / Europe falling apart",
     3: "Anti-NATO / anti-West", 4: "Moldova government & elections delegitimisation", 5: "Russophobia, language, identity",
