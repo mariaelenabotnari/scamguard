@@ -7,11 +7,11 @@ import type {
   SearchResultsDto,
   SuggestionsDto,
 } from '../dtos/group.dto';
+import { periodParams, type Period } from '../lib/period';
 import { httpClient } from '../lib/api/http-client';
 
 function toQuery(filter: GroupFilterDto): string {
-  const params = new URLSearchParams();
-  if (filter.days) params.set('days', String(filter.days));
+  const params = new URLSearchParams(filter.period && periodParams(filter.period));
   if (filter.channelIds?.length) params.set('channels', filter.channelIds.join(','));
   if (filter.narrative) params.set('narrative', filter.narrative);
   if (filter.flaggedOnly) params.set('flagged', 'true');
@@ -25,7 +25,8 @@ export const groupService = {
   list: (filter: GroupFilterDto = {}) =>
     httpClient.get<readonly PostGroupDto[]>(`/groups${toQuery(filter)}`),
   detail: (id: string) => httpClient.get<PostGroupDetailDto>(`/groups/${encodeURIComponent(id)}`),
-  suggestions: (days: number) => httpClient.get<SuggestionsDto>(`/suggestions?days=${days}`),
+  suggestions: (period: Period) =>
+    httpClient.get<SuggestionsDto>(`/suggestions${toQuery({ period })}`),
   narratives: () => httpClient.get<Readonly<Record<string, string>>>('/narratives'),
   alerts: () => httpClient.get<readonly AlertDto[]>('/alerts'),
   dismissAlert: (id: string) =>

@@ -1,9 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AppShell } from '../../../components/layout';
 import { PageHeader } from '../../../components/PageHeader';
-import { PeriodPicker } from '../../../components/PeriodPicker';
 import { QueryState } from '../../../components/QueryState';
 import { Card, EmptyState, Icon } from '../../../components/ui';
 import type { PostGroupDto } from '../../../dtos/group.dto';
@@ -11,6 +9,8 @@ import { channelService } from '../../../services/channel.service';
 import { groupService } from '../../../services/group.service';
 import { ExportModal } from '../../export/components/ExportModal';
 import { isFlagged, plural } from '../../messages/wording';
+import { PeriodPicker } from '../../../components/PeriodPicker';
+import { usePeriod } from '../../../lib/usePeriod';
 import { AddChannelModal } from '../components/AddChannelModal';
 import { ChannelRow } from '../components/ChannelRow';
 import { CollectButton } from '../components/CollectButton';
@@ -30,12 +30,12 @@ function countByChannel(groups: readonly PostGroupDto[]) {
 
 /** The start page: the account's channels and what they repeated in the chosen period. */
 export function ChannelsPage() {
-  const [days, setDays] = useState(7);
+  const [period] = usePeriod();
   const channels = useQuery({ queryKey: ['channels'], queryFn: channelService.list });
   const hasChannels = (channels.data?.length ?? 0) > 0;
   const groups = useQuery({
-    queryKey: ['groups', { days }],
-    queryFn: () => groupService.list({ days }),
+    queryKey: ['groups', { period }],
+    queryFn: () => groupService.list({ period }),
     enabled: hasChannels,
     placeholderData: keepPreviousData,
   });
@@ -64,11 +64,11 @@ export function ChannelsPage() {
               />
             ) : (
               <>
-                <PeriodPicker days={days} onChange={setDays} />
+                <PeriodPicker />
                 <QueryState query={groups} what="repeated messages">
                   {(all) => (
                     <Link
-                      to={`/messages?days=${days}`}
+                      to="/messages"
                       className="flex flex-wrap items-center justify-between gap-3 rounded-card bg-surface-banner px-5 py-4 text-sm text-ink-primary transition-colors hover:bg-surface-panel"
                     >
                       <span>
@@ -90,7 +90,6 @@ export function ChannelsPage() {
                         <ChannelRow
                           key={channel.id}
                           channel={channel}
-                          days={days}
                           repeated={
                             groups.data &&
                             (countByChannel(groups.data).get(channel.id) ?? {

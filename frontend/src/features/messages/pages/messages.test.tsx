@@ -32,7 +32,7 @@ describe('Repeated messages', () => {
     const { requests } = renderApp('/messages');
     await screen.findAllByRole('article');
     expect(requests).toContain('GET /groups?days=7');
-    fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'all' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'All time' }));
     await waitFor(() => expect(requests).toContain('GET /groups'));
 
     await screen.findByRole('option', { name: 'EU, NATO and the West' });
@@ -93,7 +93,7 @@ describe('Repeated messages', () => {
     });
 
     it('comes back to the same page of the list from a message', async () => {
-      renderApp('/messages?days=30&page=2', {
+      renderApp('/messages?sort=newest&page=2', {
         'GET /groups': {
           status: 200,
           body: many.map((g, i) => (i === 8 ? { ...g, id: detail.id } : g)),
@@ -107,7 +107,7 @@ describe('Repeated messages', () => {
       const back = within(screen.getByRole('main')).getByRole('link', {
         name: 'Repeated messages',
       });
-      expect(back).toHaveAttribute('href', '/messages?days=30&page=2');
+      expect(back).toHaveAttribute('href', '/messages?sort=newest&page=2');
     });
 
     it.each(['99', '-1', 'abc'])('still shows messages for page=%s', async (page) => {

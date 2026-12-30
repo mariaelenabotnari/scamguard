@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 
 from app.db.database import DatabaseManager
 from app.dtos.watchlist_dto import ChannelRiskDto
+from app.services.period import ALL_TIME, Period
 from app.services.post_matching import Post, PostGroup
 from app.services.time_format import to_epoch
 
@@ -237,18 +238,22 @@ class AnalysisRepository:
             history[str(r["channel_id"])].append((str(r["day"]), int(r["score"])))
         return {channel: points[-days:] for channel, points in history.items()}
 
-    def group_rows(self, user_id: str, since_epoch: int = 0) -> list[sqlite3.Row]:
-        """Groups with a post from a channel the account follows, newest first."""
+    def group_rows(self, user_id: str, period: Period = ALL_TIME) -> list[sqlite3.Row]:
+        """Groups with a post from a channel the account follows, newest first. At least one post
+        of the group, from any channel, is in the period."""
         return self._conn.execute(
             """
             SELECT * FROM post_groups g
-            WHERE g.last_posted_at >= ? AND EXISTS (
+            WHERE EXISTS (
+                SELECT 1 FROM post_group_posts p
+                WHERE p.group_id = g.id AND p.posted_at >= ? AND p.posted_at < ?
+            ) AND EXISTS (
                 SELECT 1 FROM post_group_posts p
                 JOIN user_channels u ON u.channel_id = p.channel_id AND u.user_id = ?
                 WHERE p.group_id = g.id
             ) ORDER BY g.first_posted_at DESC, g.id
             """,
-            (since_epoch, user_id),
+            (period.since, period.until, user_id),
         ).fetchall()
 
     def group_posts(self, group_ids: Sequence[str]) -> dict[str, list[sqlite3.Row]]:

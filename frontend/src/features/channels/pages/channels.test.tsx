@@ -15,7 +15,7 @@ describe('Channels', () => {
     expect(within(rows[0]).getByText(`Medium ${channel.risk.score}`)).toBeInTheDocument();
     expect(
       await within(rows[0]).findByRole('link', { name: /2 repeated messages/i }),
-    ).toHaveAttribute('href', `/messages?days=7&channels=${channel.id}`);
+    ).toHaveAttribute('href', `/messages?channels=${channel.id}`);
     fireEvent.click(screen.getByRole('radio', { name: '30 days' }));
     await waitFor(() => expect(requests).toContain('GET /groups?days=30'));
   });

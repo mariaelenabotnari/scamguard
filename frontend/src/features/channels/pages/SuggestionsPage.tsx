@@ -1,21 +1,21 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
 import { AppShell } from '../../../components/layout';
 import { PageHeader } from '../../../components/PageHeader';
-import { PeriodPicker } from '../../../components/PeriodPicker';
 import { QueryState } from '../../../components/QueryState';
 import { EmptyState } from '../../../components/ui';
 import { groupService } from '../../../services/group.service';
+import { PeriodPicker } from '../../../components/PeriodPicker';
+import { usePeriod } from '../../../lib/usePeriod';
 import { SuggestedChannels } from '../components/SuggestedChannels';
 
 const REFRESH_WHILE_DOWNLOADING_MS = 15_000;
 
 /** Popular channels that post the same messages as the account's channels. */
 export function SuggestionsPage() {
-  const [days, setDays] = useState(7);
+  const [period] = usePeriod();
   const suggestions = useQuery({
-    queryKey: ['suggestions', { days }],
-    queryFn: () => groupService.suggestions(days),
+    queryKey: ['suggestions', { period }],
+    queryFn: () => groupService.suggestions(period),
     placeholderData: keepPreviousData,
     refetchInterval: (query) =>
       query.state.data?.downloading ? REFRESH_WHILE_DOWNLOADING_MS : false,
@@ -28,7 +28,7 @@ export function SuggestionsPage() {
           title="Suggested channels"
           description="Not on your list, but they posted the same messages as your channels."
         />
-        <PeriodPicker days={days} onChange={setDays} />
+        <PeriodPicker />
         <QueryState query={suggestions} what="suggested channels">
           {(data) => (
             <>

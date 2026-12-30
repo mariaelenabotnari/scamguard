@@ -10,12 +10,11 @@ import { RiskBadge } from './RiskBadge';
 
 export interface ChannelRowProps {
   channel: FollowedChannelDto;
-  days: number;
   /** Messages of this channel in the chosen period that other channels posted too. */
   repeated: { total: number; flagged: number } | undefined;
 }
 
-export function ChannelRow({ channel, days, repeated }: ChannelRowProps) {
+export function ChannelRow({ channel, repeated }: ChannelRowProps) {
   const client = useQueryClient();
   const [isConfirming, setIsConfirming] = useState(false);
   const refresh = () => void client.invalidateQueries();
@@ -42,7 +41,7 @@ export function ChannelRow({ channel, days, repeated }: ChannelRowProps) {
         <div className="basis-44 text-xs">
           {repeated && repeated.total > 0 ? (
             <Link
-              to={`/messages?days=${days}&channels=${channel.id}`}
+              to={`/messages?channels=${channel.id}`}
               className="font-semibold text-brand-700 hover:underline"
             >
               {plural(repeated.total, 'repeated message')}
