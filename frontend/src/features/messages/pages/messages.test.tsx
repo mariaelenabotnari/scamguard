@@ -32,15 +32,15 @@ describe('Repeated messages', () => {
     const { requests } = renderApp('/messages');
     await screen.findAllByRole('article');
     expect(requests).toContain('GET /groups?days=7');
-    fireEvent.click(screen.getByRole('radio', { name: 'All time' }));
-    await waitFor(() => expect(requests).toContain('GET /groups'));
+    fireEvent.click(screen.getByRole('radio', { name: '30 days' }));
+    await waitFor(() => expect(requests).toContain('GET /groups?days=30'));
 
     await screen.findByRole('option', { name: 'EU, NATO and the West' });
     fireEvent.change(screen.getByLabelText('Which messages'), {
       target: { value: 'eu_nato_west' },
     });
     await waitFor(() =>
-      expect(requests).toContain('GET /groups?narrative=eu_nato_west&flagged=true'),
+      expect(requests).toContain('GET /groups?days=30&narrative=eu_nato_west&flagged=true'),
     );
   });
 

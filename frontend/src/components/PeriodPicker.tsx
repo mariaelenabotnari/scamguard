@@ -78,7 +78,7 @@ export function PeriodPicker({ onChange }: { onChange?: () => void }) {
       <div
         role="radiogroup"
         aria-label="Time period"
-        className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6"
+        className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5"
       >
         {options.map(({ label, period: option, isActive }) => (
           <button

@@ -22,18 +22,19 @@ describe('The chosen period', () => {
 
   it('is still there after a reload', async () => {
     renderApp('/');
-    await choose('All time');
+    await choose('3 days');
     cleanup();
     const { requests } = renderApp('/messages');
     await screen.findAllByRole('article');
-    expect(screen.getByRole('radio', { name: 'All time' })).toBeChecked();
-    expect(requests).toContain('GET /groups');
+    expect(screen.getByRole('radio', { name: '3 days' })).toBeChecked();
+    expect(requests).toContain('GET /groups?days=3');
   });
 
   it.each([
     'not json',
     '{"kind":"days","days":9999}',
     'null',
+    '{"kind":"all"}', // offered by an earlier version
     '[]',
     '{"kind":"dates","from":"2026-12-09","to":"2026-12-01"}',
   ])('uses 7 days when the saved value is %s', async (saved) => {
