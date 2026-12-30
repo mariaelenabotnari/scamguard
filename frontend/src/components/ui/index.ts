@@ -5,6 +5,7 @@ export * from './EmptyState';
 export * from './Icon';
 export * from './Input';
 export * from './Modal';
+export * from './Pagination';
 export * from './Select';
 export * from './Skeleton';
 export * from './Table';
