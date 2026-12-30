@@ -1,3 +1,4 @@
+import type { Period } from '../lib/period';
 import type { FollowedChannelDto } from './channel.dto';
 
 export type MatchKind = 'forward' | 'exact' | 'near' | 'reworded';
@@ -51,7 +52,7 @@ export interface PostGroupDetailDto extends PostGroupDto {
 }
 
 export interface GroupFilterDto {
-  days?: number;
+  period?: Period;
   channelIds?: readonly string[];
   narrative?: string;
   flaggedOnly?: boolean;

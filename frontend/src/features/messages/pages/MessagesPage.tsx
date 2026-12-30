@@ -3,12 +3,13 @@ import { useDeferredValue } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AppShell } from '../../../components/layout';
 import { PageHeader } from '../../../components/PageHeader';
-import { PERIOD_OPTIONS } from '../../../components/periods';
 import { QueryState } from '../../../components/QueryState';
 import { Card, EmptyState, Icon, Input, Select, Tabs } from '../../../components/ui';
 import type { PostGroupDto } from '../../../dtos/group.dto';
 import { groupService } from '../../../services/group.service';
 import { ExportModal } from '../../export/components/ExportModal';
+import { PeriodPicker } from '../../../components/PeriodPicker';
+import { usePeriod } from '../../../lib/usePeriod';
 import { ChannelPairs } from '../components/ChannelPairs';
 import { GroupList } from '../components/GroupList';
 import { isFlagged } from '../wording';
@@ -25,10 +26,9 @@ const SORTS: Record<SortKey, (a: PostGroupDto, b: PostGroupDto) => number> = {
 
 const isSortKey = (value: string): value is SortKey => value in SORTS;
 
-const DEFAULT_DAYS = '7';
-
 export function MessagesPage() {
-  // The filters are in the address, so other pages can link to a filtered list and Back restores it.
+  // The other filters are in the address, so pages can link to a filtered list and Back restores it.
+  const [period] = usePeriod();
   const [params, setParams] = useSearchParams();
 
   const show = params.get('show') ?? 'all';
@@ -36,7 +36,6 @@ export function MessagesPage() {
   const query = useDeferredValue(search);
   const wantedSort = params.get('sort') ?? '';
   const sort = isSortKey(wantedSort) ? wantedSort : 'flagged';
-  const days = params.get('days') ?? DEFAULT_DAYS;
   const channels = params.get('channels') ?? '';
   const channelIds = channels ? channels.split(',') : [];
   const view = params.get('view') === 'channels' ? 'channels' : 'messages';
@@ -53,10 +52,10 @@ export function MessagesPage() {
 
   const topics = useQuery({ queryKey: ['narratives'], queryFn: groupService.narratives });
   const groups = useQuery({
-    queryKey: ['groups', { days, channels, show, query }],
+    queryKey: ['groups', { period, channels, show, query }],
     queryFn: () =>
       groupService.list({
-        days: Number(days) || undefined,
+        period,
         channelIds,
         query,
         flaggedOnly: show !== 'all',
@@ -73,22 +72,14 @@ export function MessagesPage() {
           description="The same message, posted by more than one channel."
           actions={<ExportModal defaultScope="groups" />}
         />
-        <Card padding="sm" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <PeriodPicker onChange={() => update({}, { replace: true })} />
+        <Card padding="sm" className="grid grid-cols-1 gap-3 lg:grid-cols-3">
           <Input
             aria-label="Search repeated messages"
             placeholder="Search text or channel"
             leftIcon="magnifying-glass"
             value={search}
             onChange={(e) => update({ q: e.target.value }, { replace: true })}
-          />
-          <Select
-            aria-label="Period"
-            value={days}
-            onChange={(e) => update({ days: e.target.value })}
-            options={[
-              ...PERIOD_OPTIONS.map((p) => ({ value: String(p.days), label: `Last ${p.label}` })),
-              { value: 'all', label: 'All time' },
-            ]}
           />
           <Select
             aria-label="Which messages"
