@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { Button, Input } from '../../../components/ui';
+import type { CodeChallengeDto } from '../../../dtos/auth.dto';
 import { authService, type IAuthService } from '../../../services/auth.service';
 import { AuthLayout } from '../components/AuthLayout';
+import { CodeStep } from '../components/CodeStep';
 import { PasswordInput } from '../components/PasswordInput';
 
 export interface LoginPageProps {
@@ -13,6 +15,7 @@ export function LoginPage({ service = authService }: LoginPageProps) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [challenge, setChallenge] = useState<CodeChallengeDto | null>(null);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -23,13 +26,19 @@ export function LoginPage({ service = authService }: LoginPageProps) {
     setError(null);
     setIsSubmitting(true);
     try {
-      // The route guard moves on to the app as soon as the session exists.
-      await service.login({ identifier: identifier.trim(), password });
+      setChallenge(await service.login({ identifier: identifier.trim(), password }));
+      setPassword('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not log in.');
-      setIsSubmitting(false);
     }
+    setIsSubmitting(false);
   };
+
+  if (challenge) {
+    return (
+      <CodeStep challenge={challenge} service={service} onStartAgain={() => setChallenge(null)} />
+    );
+  }
 
   return (
     <AuthLayout

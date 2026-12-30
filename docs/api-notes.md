@@ -1,20 +1,25 @@
 # API notes
 
-All paths start with `/api/v1`. Every request except register, login and refresh needs `Authorization: Bearer <access token>`.
+All paths start with `/api/v1`. Every request outside `/auth` needs `Authorization: Bearer <access token>`.
 Errors look like `{"error": {"code", "message", "details"}}`; `message` can be shown to the user.
 
 ## Accounts
 
 | Request | What it does |
 |---|---|
-| `POST /auth/register` | `email`, `username`, `password`. Both names must be unused, upper and lower case count as the same. |
-| `POST /auth/login` | `identifier` (email or username) and `password`. |
-| `POST /auth/refresh` | Swaps a refresh token for a new pair. Each refresh token works once; using an old one again ends the session. |
-| `POST /auth/logout` | Ends the session. |
+| `POST /auth/register` | `email`, `username`, `password`. Both names must be unused, upper and lower case count as the same. Emails a code; the account is created once the code is entered. |
+| `POST /auth/login` | `identifier` (email or username) and `password`. Emails a code. |
+| `POST /auth/code/verify` | `challengeId` (from register or login) and `code`. Starts the session. |
+| `POST /auth/code/resend` | `challengeId`. Emails a new code, at most once a minute; the old one stops working. |
+| `POST /auth/refresh` | Swaps the refresh cookie for a new one and returns a new access token. Each refresh token works once; using an old one again ends the session. |
+| `POST /auth/logout` | Ends the session and removes the cookie. |
+| `GET /auth/me` | The signed-in account. |
+
+A code has 6 digits and works once, for 10 minutes and 5 tries. One address gets at most 5 emails in 15 minutes, not counting codes that were used. Only a keyed hash of the code is stored.
 
 Access tokens last 30 minutes, refresh tokens 7 days (`ACCESS_TOKEN_EXPIRE_MINUTES`, `REFRESH_TOKEN_EXPIRE_DAYS`).
-The browser keeps the session until the tab is closed. Opening the site again starts at the register page.
-Email addresses are checked for format only: no message is sent, so owning the address is not proven.
+The access token is kept only in the page's memory. The refresh token is in an `HttpOnly`, `SameSite=Strict` cookie that scripts can't read; with `ENVIRONMENT=production` it is also sent only over HTTPS.
+The browser tab stays signed in until it is closed. Opening the site again starts at the register page.
 
 ## Channels of the signed-in account
 

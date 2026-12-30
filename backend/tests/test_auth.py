@@ -2,6 +2,7 @@
 
 import importlib.util
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import jwt
@@ -17,18 +18,28 @@ from app.core.security import (
     password_problem,
 )
 from app.db.database import MIGRATIONS_DIR, DatabaseManager
-from app.dtos.auth_dto import LoginInputDto
+from app.dtos.auth_dto import LoginInputDto, VerifyCodeInputDto
 from app.repositories.user_repository import SqliteUserRepository
-from tests.support import PASSWORD, TEST_SECRET, ApiHarness, build_auth_service
+from tests.support import PASSWORD, TEST_SECRET, ApiHarness, Outbox, build_auth_service
 
 GOOD = {"email": "maria@example.com", "username": "maria_e", "password": PASSWORD}
 
 
-def test_register_logs_in_right_away_with_only_email_username_and_password() -> None:
+def _register(api: ApiHarness) -> dict[str, str]:
+    return api.enter_code(api.client.post("/api/v1/auth/register", json=GOOD).json())
+
+
+def test_registering_needs_only_email_username_password_and_the_code() -> None:
     api = ApiHarness()
-    res = api.client.post("/api/v1/auth/register", json=GOOD)
-    assert res.status_code == 201
+    asked = api.client.post("/api/v1/auth/register", json=GOOD)
+    assert asked.status_code == 202
+    res = api.client.post(
+        "/api/v1/auth/code/verify",
+        json={"challengeId": asked.json()["challengeId"], "code": api.outbox.last_code()},
+    )
+    assert res.status_code == 200
     body = res.json()
+    assert set(body) == {"accessToken", "user"}
     assert set(body["user"]) == {"id", "email", "username", "createdAt"}
     assert PASSWORD not in res.text and "hash" not in res.text.lower()
 
@@ -77,7 +88,7 @@ def test_every_wrong_field_is_reported_at_once() -> None:
 
 def test_email_and_username_are_unique_whatever_the_letter_case() -> None:
     api = ApiHarness()
-    api.client.post("/api/v1/auth/register", json=GOOD)
+    _register(api)
     res = api.client.post(
         "/api/v1/auth/register",
         json={**GOOD, "email": "MARIA@Example.com", "username": "Maria_E"},
@@ -103,16 +114,17 @@ def test_database_itself_refuses_a_duplicate_account() -> None:
 @pytest.mark.parametrize("identifier", ["maria@example.com", "MARIA@EXAMPLE.COM", "maria_e", "Maria_E"])
 def test_login_with_email_or_username(identifier: str) -> None:
     api = ApiHarness()
-    api.client.post("/api/v1/auth/register", json=GOOD)
+    _register(api)
     res = api.client.post(
         "/api/v1/auth/login", json={"identifier": identifier, "password": PASSWORD}
     )
-    assert res.status_code == 200
+    assert res.status_code == 202
+    assert _me(api, api.enter_code(res.json())["access"]) == 200
 
 
 def test_unknown_account_and_wrong_password_look_the_same() -> None:
     api = ApiHarness()
-    api.client.post("/api/v1/auth/register", json=GOOD)
+    _register(api)
     wrong = api.client.post(
         "/api/v1/auth/login", json={"identifier": "maria_e", "password": "Wrong-pass-1"}
     )
@@ -138,18 +150,18 @@ def test_failed_logins_are_limited_per_account_and_the_block_expires() -> None:
     assert limited.value.status_code == 429
 
     now[0] += 61
-    session = auth.login(LoginInputDto(identifier="ion_rusu", password="journalist2026"))
-    assert session.user.username == "ion_rusu"
-
-
-def _login(api: ApiHarness) -> dict[str, str]:
-    res = api.client.post("/api/v1/auth/register", json=GOOD)
-    return {"access": res.json()["accessToken"], "refresh": res.json()["refreshToken"]}
+    challenge = auth.login(LoginInputDto(identifier="ion_rusu", password="journalist2026"))
+    assert challenge.email == "i***@scamguard.md"
 
 
 def _refresh(api: ApiHarness, token: str) -> tuple[int, dict[str, str]]:
-    res = api.client.post("/api/v1/auth/refresh", json={"refreshToken": token})
-    return res.status_code, res.json()
+    api.client.cookies.clear()
+    res = api.client.post(
+        "/api/v1/auth/refresh", headers={"Cookie": f"scamguard_refresh={token}"}
+    )
+    if res.status_code != 200:
+        return res.status_code, {}
+    return 200, {"access": res.json()["accessToken"], "refresh": res.cookies["scamguard_refresh"]}
 
 
 def _me(api: ApiHarness, token: str) -> int:
@@ -160,29 +172,29 @@ def _me(api: ApiHarness, token: str) -> int:
 
 def test_refresh_rotates_and_two_tabs_at_once_both_survive() -> None:
     api = ApiHarness()
-    first = _login(api)
+    first = _register(api)
     status, second = _refresh(api, first["refresh"])
-    assert status == 200 and second["refreshToken"] != first["refresh"]
+    assert status == 200 and second["refresh"] != first["refresh"]
 
     # The other tab still held the old token a moment ago: it gets the current session.
     status, other_tab = _refresh(api, first["refresh"])
     assert status == 200
-    assert _refresh(api, other_tab["refreshToken"])[0] == 200
+    assert _refresh(api, other_tab["refresh"])[0] == 200
 
 
 def test_reusing_an_old_refresh_token_later_ends_the_session() -> None:
     api = ApiHarness()
-    first = _login(api)
+    first = _register(api)
     _, second = _refresh(api, first["refresh"])
     api.db.connection.execute("UPDATE auth_sessions SET rotated_at = rotated_at - 60")
     assert _refresh(api, first["refresh"])[0] == 401
-    assert _refresh(api, second["refreshToken"])[0] == 401
-    assert _me(api, second["accessToken"]) == 401
+    assert _refresh(api, second["refresh"])[0] == 401
+    assert _me(api, second["access"]) == 401
 
 
 def test_logout_ends_both_tokens_even_after_a_restart() -> None:
     api = ApiHarness()
-    tokens = _login(api)
+    tokens = _register(api)
     api.client.post(
         "/api/v1/auth/logout", headers={"Authorization": f"Bearer {tokens['access']}"}
     )
@@ -193,18 +205,20 @@ def test_logout_ends_both_tokens_even_after_a_restart() -> None:
 
 def test_logging_out_one_device_keeps_the_other() -> None:
     api = ApiHarness()
-    phone = _login(api)
-    laptop = api.client.post(
-        "/api/v1/auth/login", json={"identifier": "maria_e", "password": PASSWORD}
-    ).json()
+    phone = _register(api)
+    laptop = api.enter_code(
+        api.client.post(
+            "/api/v1/auth/login", json={"identifier": "maria_e", "password": PASSWORD}
+        ).json()
+    )
     api.client.post("/api/v1/auth/logout", headers={"Authorization": f"Bearer {phone['access']}"})
     assert _me(api, phone["access"]) == 401
-    assert _me(api, laptop["accessToken"]) == 200
+    assert _me(api, laptop["access"]) == 200
 
 
 def test_forged_expired_and_wrong_type_tokens_are_rejected() -> None:
     api = ApiHarness()
-    tokens = _login(api)
+    tokens = _register(api)
     claims = jwt.decode(tokens["access"], options={"verify_signature": False})
     forged = jwt.encode(claims, "another-key-that-is-also-long-enough-123", algorithm="HS256")
     unsigned = jwt.encode(claims, None, algorithm="none")
@@ -221,6 +235,15 @@ def test_signing_key_is_never_a_shared_default(tmp_path: Path) -> None:
     assert len(generated) == 64
     assert resolve_secret_key(dev, key_file) == generated  # logins survive a restart
 
+    # Requests that arrive together right after the first start all get the same key.
+    with ThreadPoolExecutor(8) as pool:
+        keys = pool.map(lambda _: resolve_secret_key(dev, tmp_path / "together"), range(40))
+    assert len(set(keys)) == 1
+
+    # Kept next to the database, which outlives a rebuilt container.
+    on_disk = Settings(_env_file=None, sqlite_path=str(tmp_path / "app.db"))  # type: ignore[call-arg]
+    assert resolve_secret_key(on_disk) == (tmp_path / ".secret_key").read_text()
+
     prod = Settings(_env_file=None, environment="production", secret_key=None)  # type: ignore[call-arg]
     with pytest.raises(RuntimeError):
         resolve_secret_key(prod, tmp_path / "other")
@@ -235,6 +258,7 @@ def test_everything_except_auth_and_health_needs_a_login() -> None:
     open_paths = {
         "/health", "/api/v1/health", "/api/v1/meta", "/api/v1/auth/register",
         "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout",
+        "/api/v1/auth/code/verify", "/api/v1/auth/code/resend",
     }  # fmt: skip
     checked = 0
     for path, methods in api.app.openapi()["paths"].items():
@@ -278,9 +302,13 @@ def test_accounts_from_before_keep_working_after_the_migration() -> None:
     )
     conn.commit()
 
-    auth = build_auth_service(db)
-    session = auth.login(LoginInputDto(identifier="old.name", password=PASSWORD))
-    assert session.user.email == "old@example.com"
+    outbox = Outbox()
+    auth = build_auth_service(db, email_sender=outbox)
+    challenge = auth.login(LoginInputDto(identifier="old.name", password=PASSWORD))
+    issued = auth.verify_code(
+        VerifyCodeInputDto(challengeId=challenge.challenge_id, code=outbox.last_code())
+    )
+    assert issued.session.user.email == "old@example.com"
     assert auth.login(LoginInputDto(identifier="noprofile@example.com", password=PASSWORD))
     stored = conn.execute("SELECT password_hash FROM users WHERE id = 'u1'").fetchone()[0]
     assert stored.startswith("$pbkdf2-sha256$")  # upgraded on login

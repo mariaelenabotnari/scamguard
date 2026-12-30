@@ -1,6 +1,7 @@
 """Application configuration settings loaded from environment variables."""
 
 import secrets
+import threading
 from pathlib import Path
 
 from pydantic import Field, field_validator
@@ -29,6 +30,13 @@ class Settings(BaseSettings):
     secret_key: str | None = None
     access_token_expire_minutes: int = Field(default=30, ge=1)
     refresh_token_expire_days: int = Field(default=7, ge=1)
+    # The mail server that sends the login codes. Port 465 is encrypted from the start; on other
+    # ports encryption is switched on when the server offers it.
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    smtp_from: str | None = None
     telegram_api_id: int | None = None
     telegram_api_hash: str | None = None
     telegram_phone: str | None = None
@@ -49,7 +57,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     @field_validator(
-        "telegram_api_id", "telegram_api_hash", "telegram_phone", "secret_key", mode="before"
+        "telegram_api_id", "telegram_api_hash", "telegram_phone", "secret_key",
+        "smtp_host", "smtp_username", "smtp_password", "smtp_from", mode="before"
     )
     @classmethod
     def _blank_to_none(cls, value: object) -> object:
@@ -58,15 +67,27 @@ class Settings(BaseSettings):
             return None
         return value
 
+    @property
+    def is_production(self) -> bool:
+        return self.environment.strip().lower() in ("production", "prod")
+
 
 def get_settings() -> Settings:
     return Settings()
 
 
-_LOCAL_SECRET_FILE = Path(__file__).resolve().parents[2] / ".secret_key"
+_BACKEND_DIR = Path(__file__).resolve().parents[2]
+_secret_file_lock = threading.Lock()
 
 
-def resolve_secret_key(settings: Settings, local_file: Path = _LOCAL_SECRET_FILE) -> str:
+def _local_secret_file(settings: Settings) -> Path:
+    """Next to the database, so logins survive an update that replaces the app's own folder."""
+    if settings.sqlite_path in ("", ":memory:"):
+        return _BACKEND_DIR / ".secret_key"
+    return (_BACKEND_DIR / settings.sqlite_path).parent / ".secret_key"
+
+
+def resolve_secret_key(settings: Settings, local_file: Path | None = None) -> str:
     """The key that signs login tokens.
 
     Uses SECRET_KEY when it is a real one. In development a random key is created once and kept
@@ -75,10 +96,13 @@ def resolve_secret_key(settings: Settings, local_file: Path = _LOCAL_SECRET_FILE
     configured = settings.secret_key or ""
     if len(configured.encode("utf-8")) >= 32 and not configured.startswith("change-me"):
         return configured
-    if settings.environment.strip().lower() in ("production", "prod"):
+    if settings.is_production:
         raise RuntimeError("Set SECRET_KEY to a random value of at least 32 characters.")
-    if local_file.exists():
-        return local_file.read_text(encoding="ascii").strip()
-    generated = secrets.token_hex(32)
-    local_file.write_text(generated, encoding="ascii")
-    return generated
+    local_file = local_file or _local_secret_file(settings)
+    # The first requests after a start arrive together; only one of them may create the key.
+    with _secret_file_lock:
+        if local_file.exists():
+            return local_file.read_text(encoding="ascii").strip()
+        generated = secrets.token_hex(32)
+        local_file.write_text(generated, encoding="ascii")
+        return generated

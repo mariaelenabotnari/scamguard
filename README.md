@@ -25,7 +25,7 @@ It gathers evidence for a person to check. "Possible disinformation" means a mes
 
 ## What it does
 
-- **Accounts** with email, username and password. Every account has its own channel list and notifications.
+- **Accounts** with email, username and password, plus a 6-digit code sent by email at every login. Every account has its own channel list and notifications.
 - **Repeated messages**: each message that several channels posted is shown once, with who posted it, when, and which words were changed.
 - **Labels**: a fine-tuned multilingual model marks possible disinformation and its topic.
 - **Suggested channels**: the app also downloads a built-in list of 145 Moldovan channels and, on their own page, suggests the ones that post the same messages as yours.
@@ -187,9 +187,11 @@ Before the first start:
 3. Download the sentence model once, to also find reworded and translated copies:
    `python -c "from sentence_transformers import SentenceTransformer as S; S('sentence-transformers/paraphrase-multilingual-mpnet-base-v2')"`
 
+Login codes are sent by email, so the backend needs a mail server. Fill in the `SMTP_` values in `.env` (the file explains them for Gmail), or run a local test inbox: `docker run -p 587:587 -p 8025:8025 -e MP_SMTP_BIND_ADDR=0.0.0.0:587 axllent/mailpit:v1.35.1` with `SMTP_HOST=localhost`.
+
 Then create an account in the app and add at least two channels. From the command line: `python -m app.cli collect --channel @name --account <username> --days 30`.
 
-**With Docker** instead: copy `.env.example` to `.env`, fill in the Telegram values, put the model in place as in step 2, then run `docker compose up -d --build`. The app opens on http://localhost:5173. The database is kept in the `backend_data` volume, so rebuilding does not erase it.
+**With Docker** instead: copy `.env.example` to `.env`, fill in the Telegram values, put the model in place as in step 2, then run `docker compose up -d --build`. The app opens on http://localhost:5173. Until `SMTP_HOST` is set, login codes arrive in a test inbox on http://localhost:8025 instead of being sent. The database is kept in the `backend_data` volume, so rebuilding does not erase it.
 
 ### 2. Run the checks
 
