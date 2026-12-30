@@ -153,4 +153,9 @@ def _score(
         shared_groups_count=len(shared),
         flagged_groups_count=len(flagged),
         main_narrative=min(topics, key=lambda n: (-topics[n], n)) if topics else None,
+        shared_posts_count=shared_posts,
+        flagged_posts_count=sum(m.posts_by_channel[channel_id] for m in flagged),
+        top_partner=names.get(top_partner) if times > 1 else None,
+        top_partner_count=times if times > 1 else 0,
+        typical_gap_seconds=round(gap) if gap is not None else None,
     )

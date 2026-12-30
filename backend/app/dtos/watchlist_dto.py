@@ -46,6 +46,14 @@ class ChannelRiskDto(CamelModel):
     shared_groups_count: int
     flagged_groups_count: int
     main_narrative: str | None = None
+    # The same two counts in posts: a channel can post one message several times.
+    shared_posts_count: int = 0
+    flagged_posts_count: int = 0
+    # The channel that posted most of the possible disinformation too, if it did so repeatedly.
+    top_partner: str | None = None
+    top_partner_count: int = 0
+    # Usual time between its possible disinformation and the same message elsewhere.
+    typical_gap_seconds: int | None = None
 
 
 class WatchlistChannelDto(CamelModel):
