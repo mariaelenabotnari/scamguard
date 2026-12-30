@@ -12,6 +12,10 @@ interface Part {
 /** What each part of the score counts, in the order and with the limits of `risk_score.py`. */
 function scoreParts(risk: ChannelRiskDto): Part[] {
   const { points } = risk;
+  const nothingFound =
+    risk.flaggedGroupsCount === 0
+      ? 'No points: none of its messages look like known disinformation.'
+      : null;
   return [
     {
       label: 'It posts possible disinformation',
@@ -22,6 +26,7 @@ function scoreParts(risk: ChannelRiskDto): Part[] {
     {
       label: 'It repeats that disinformation with the same channel',
       explanation:
+        nothingFound ??
         'Points when one other channel posted at least 2 of those messages too. All 20 points from 5 messages.',
       points: points.partners,
       max: 20,
@@ -29,6 +34,7 @@ function scoreParts(risk: ChannelRiskDto): Part[] {
     {
       label: 'It posts that disinformation at almost the same time as others',
       explanation:
+        nothingFound ??
         'All 15 points when the posts are usually less than 5 minutes apart, none when it is over 2 hours.',
       points: points.speed,
       max: 15,

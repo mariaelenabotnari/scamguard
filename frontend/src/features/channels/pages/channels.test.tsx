@@ -116,6 +116,17 @@ describe('Channels', () => {
     expect(screen.getAllByRole('article')).toHaveLength(detail.groups.length);
   });
 
+  it('says why there are no points when no disinformation was found', async () => {
+    const detail = API['/watchlist/ch-first-news'];
+    renderApp('/channels/ch-first-news', {
+      'GET /watchlist/ch-first-news': {
+        status: 200,
+        body: { ...detail, risk: { ...detail.risk, flaggedGroupsCount: 0 } },
+      },
+    });
+    expect(await screen.findAllByText(/^No points: none of its messages/)).toHaveLength(2);
+  });
+
   it('downloads an export as a file', async () => {
     const createUrl = vi.fn(() => 'blob:x');
     vi.stubGlobal(
