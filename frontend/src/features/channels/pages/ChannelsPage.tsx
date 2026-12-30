@@ -102,8 +102,7 @@ export function ChannelsPage() {
                   </ul>
                 </Card>
                 <p className="text-xs text-ink-muted">
-                  The risk score always covers the last 30 days. Open a channel to see what it is
-                  made of.
+                  The risk level always covers the last 30 days. Open a channel to see why.
                 </p>
               </>
             )

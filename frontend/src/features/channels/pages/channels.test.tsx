@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API, renderApp } from '../../../test/render-app';
+import { toDots } from '../postMix';
 
 const [channel] = API['/watchlist'];
 
@@ -12,7 +13,7 @@ describe('Channels', () => {
     const list = await screen.findByRole('list', { name: 'Your channels' });
     const rows = within(list).getAllByRole('listitem');
     expect(rows).toHaveLength(API['/watchlist'].length);
-    expect(within(rows[0]).getByText(`Medium ${channel.risk.score}`)).toBeInTheDocument();
+    expect(within(rows[0]).getByText('Medium risk')).toBeInTheDocument();
     expect(
       await within(rows[0]).findByRole('link', { name: /2 repeated messages/i }),
     ).toHaveAttribute('href', `/messages?channels=${channel.id}`);
@@ -101,30 +102,69 @@ describe('Channels', () => {
     await waitFor(() => expect(requests).toContain(`DELETE /watchlist/${channel.id}`));
   });
 
-  it('shows where the score comes from and which channels post the same', async () => {
+  it('shows the risk as pictures without points, and which channels post the same', async () => {
     const detail = API['/watchlist/ch-first-news'];
     renderApp('/channels/ch-first-news');
     expect(await screen.findByRole('heading', { name: detail.title })).toBeInTheDocument();
-    expect(
-      screen.getByRole('heading', {
-        name: `Why the risk score is ${detail.risk.score} out of 100`,
-      }),
-    ).toBeInTheDocument();
-    expect(screen.getByText(`${detail.risk.points.narratives} of 50 points`)).toBeInTheDocument();
-    expect(screen.getByText('It posts possible disinformation')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Risk: Medium' })).toBeInTheDocument();
+    expect(screen.queryByText(/points|out of 100/)).toBeNull();
+    // The shared one, and the one nobody repeated (from the list of single posts).
+    const kinds = within(screen.getByRole('list', { name: 'Kinds of posts' }));
+    await waitFor(() =>
+      expect(kinds.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+        '2 possible disinformation',
+        '1 also in other channels',
+        '0 only in this channel',
+      ]),
+    );
+    expect(screen.getByText('Usual time between their posts')).toBeInTheDocument();
     expect(screen.getByText('Posts the same messages as')).toBeInTheDocument();
-    expect(screen.getAllByRole('article')).toHaveLength(detail.groups.length);
   });
 
-  it('says why there are no points when no disinformation was found', async () => {
+  it('leaves out what does not apply to a channel without possible disinformation', async () => {
     const detail = API['/watchlist/ch-first-news'];
+    const risk = {
+      ...detail.risk,
+      score: 10,
+      band: 'low',
+      postsCount: 999,
+      sharedPostsCount: 193,
+      flaggedPostsCount: 0,
+      typicalGapSeconds: null,
+    };
     renderApp('/channels/ch-first-news', {
-      'GET /watchlist/ch-first-news': {
+      'GET /watchlist/ch-first-news': { status: 200, body: { ...detail, risk } },
+      'GET /single-posts': {
         status: 200,
-        body: { ...detail, risk: { ...detail.risk, flaggedGroupsCount: 0 } },
+        body: { total: 0, unchecked: 0, checking: false, posts: [] },
       },
     });
-    expect(await screen.findAllByText(/^No points: none of its messages/)).toHaveLength(2);
+    expect(await screen.findByText('Last 30 days: 999 posts')).toBeInTheDocument();
+    const kinds = within(screen.getByRole('list', { name: 'Kinds of posts' }));
+    expect(kinds.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      '0 possible disinformation',
+      '193 also in other channels',
+      '806 only in this channel',
+    ]);
+    expect(screen.queryByText('Usual time between their posts')).toBeNull();
+  });
+
+  it('shares 100 dots, with at least one for every kind of post', () => {
+    expect(toDots({ flagged: 1, shared: 192, alone: 806 })).toEqual({
+      flagged: 1,
+      shared: 19,
+      alone: 80,
+    });
+    expect(toDots({ flagged: 1, shared: 1, alone: 1 })).toEqual({
+      flagged: 33,
+      shared: 33,
+      alone: 34,
+    });
+    expect(toDots({ flagged: 0, shared: 0, alone: 0 })).toEqual({
+      flagged: 0,
+      shared: 0,
+      alone: 0,
+    });
   });
 
   it('downloads an export as a file', async () => {
