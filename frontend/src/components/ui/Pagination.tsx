@@ -25,10 +25,11 @@ export function Pagination({ page, pages, onChange }: PaginationProps) {
         variant="ghost"
         size="sm"
         leftIcon="chevron-left"
+        aria-label="Previous"
         disabled={page === 1}
         onClick={() => onChange(page - 1)}
       >
-        Previous
+        <span className="hidden sm:inline">Previous</span>
       </Button>
       {visiblePages(page, pages).map((n, i) =>
         n === null ? (
@@ -52,10 +53,11 @@ export function Pagination({ page, pages, onChange }: PaginationProps) {
         variant="ghost"
         size="sm"
         rightIcon="chevron-right"
+        aria-label="Next"
         disabled={page === pages}
         onClick={() => onChange(page + 1)}
       >
-        Next
+        <span className="hidden sm:inline">Next</span>
       </Button>
     </nav>
   );
