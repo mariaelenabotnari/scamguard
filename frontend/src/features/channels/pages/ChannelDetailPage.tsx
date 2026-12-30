@@ -7,6 +7,7 @@ import { Card, EmptyState, Icon } from '../../../components/ui';
 import { channelService } from '../../../services/channel.service';
 import { GroupList } from '../../messages/components/GroupList';
 import { formatDuration, plural } from '../../messages/wording';
+import { OnlyThisChannel } from '../components/OnlyThisChannel';
 import { RiskBadge } from '../components/RiskBadge';
 import { RiskCard } from '../components/RiskCard';
 
@@ -92,6 +93,7 @@ export function ChannelDetailPage() {
                   />
                 )}
               </section>
+              <OnlyThisChannel key={channelId} channelId={channelId} />
             </>
           )}
         </QueryState>
