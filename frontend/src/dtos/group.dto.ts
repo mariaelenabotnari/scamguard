@@ -59,6 +59,40 @@ export interface GroupFilterDto {
   query?: string;
 }
 
+/** A post that no other collected channel repeated. */
+export interface SinglePostDto {
+  id: string;
+  channelId: string;
+  handle: string;
+  title: string;
+  /** False for popular channels that are not on the account's list. */
+  followed: boolean;
+  postedAt: string;
+  text: string;
+  label: NarrativeLabelDto;
+  url: string | null;
+}
+
+/** One page of single posts. */
+export interface SinglePostsDto {
+  total: number;
+  /** Posts of the same channels and period without a label yet. */
+  unchecked: number;
+  checking: boolean;
+  posts: readonly SinglePostDto[];
+}
+
+export interface SinglePostFilterDto {
+  period: Period;
+  channelId?: string;
+  followedOnly?: boolean;
+  flaggedOnly?: boolean;
+  narrative?: string;
+  query?: string;
+  page: number;
+  perPage: number;
+}
+
 export type AlertSeverity = 'high' | 'medium' | 'low';
 
 /** A channel not on the list that posts the same messages as the channels on it. */

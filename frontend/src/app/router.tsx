@@ -7,6 +7,7 @@ import { ChannelsPage } from '../features/channels/pages/ChannelsPage';
 import { SuggestionsPage } from '../features/channels/pages/SuggestionsPage';
 import { MessagePage } from '../features/messages/pages/MessagePage';
 import { MessagesPage } from '../features/messages/pages/MessagesPage';
+import { SinglePostsPage } from '../features/messages/pages/SinglePostsPage';
 import { NotFoundPage } from '../features/misc/pages/NotFoundPage';
 import { SearchPage } from '../features/search/pages/SearchPage';
 import { StyleguidePage } from '../features/styleguide/pages/StyleguidePage';
@@ -27,6 +28,7 @@ export function AppRoutes() {
         <Route path="/channels/:channelId" element={<ChannelDetailPage />} />
         <Route path="/messages" element={<MessagesPage />} />
         <Route path="/messages/:groupId" element={<MessagePage />} />
+        <Route path="/single-posts" element={<SinglePostsPage />} />
         <Route path="/suggestions" element={<SuggestionsPage />} />
         <Route path="/search" element={<SearchPage />} />
         <Route path="/styleguide" element={<StyleguidePage />} />
