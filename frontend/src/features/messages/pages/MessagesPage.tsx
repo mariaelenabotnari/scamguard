@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useDeferredValue, useState } from 'react';
+import { useDeferredValue } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AppShell } from '../../../components/layout';
 import { PageHeader } from '../../../components/PageHeader';
@@ -23,28 +23,33 @@ const SORTS: Record<SortKey, (a: PostGroupDto, b: PostGroupDto) => number> = {
   fastest: (a, b) => a.spanSeconds - b.spanSeconds,
 };
 
+const isSortKey = (value: string): value is SortKey => value in SORTS;
+
 const DEFAULT_DAYS = '7';
 
 export function MessagesPage() {
-  // Period, channels and view are in the address, so other pages can link to a filtered list.
+  // The filters are in the address, so other pages can link to a filtered list and Back restores it.
   const [params, setParams] = useSearchParams();
-  const [show, setShow] = useState('all');
-  const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<SortKey>('flagged');
-  const query = useDeferredValue(search);
 
+  const show = params.get('show') ?? 'all';
+  const search = params.get('q') ?? '';
+  const query = useDeferredValue(search);
+  const wantedSort = params.get('sort') ?? '';
+  const sort = isSortKey(wantedSort) ? wantedSort : 'flagged';
   const days = params.get('days') ?? DEFAULT_DAYS;
   const channels = params.get('channels') ?? '';
   const channelIds = channels ? channels.split(',') : [];
   const view = params.get('view') === 'channels' ? 'channels' : 'messages';
-  const update = (changes: Record<string, string>) =>
+  /** Changes filters and goes back to the first page. An empty value removes the filter. */
+  const update = (changes: Record<string, string>, options?: { replace: boolean }) =>
     setParams((current) => {
       const next = new URLSearchParams(current);
       Object.entries(changes).forEach(([key, value]) =>
         value ? next.set(key, value) : next.delete(key),
       );
+      next.delete('page');
       return next;
-    });
+    }, options);
 
   const topics = useQuery({ queryKey: ['narratives'], queryFn: groupService.narratives });
   const groups = useQuery({
@@ -74,7 +79,7 @@ export function MessagesPage() {
             placeholder="Search text or channel"
             leftIcon="magnifying-glass"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => update({ q: e.target.value }, { replace: true })}
           />
           <Select
             aria-label="Period"
@@ -88,7 +93,7 @@ export function MessagesPage() {
           <Select
             aria-label="Which messages"
             value={show}
-            onChange={(e) => setShow(e.target.value)}
+            onChange={(e) => update({ show: e.target.value === 'all' ? '' : e.target.value })}
             options={[
               { value: 'all', label: 'All messages' },
               { value: 'flagged', label: 'Possible disinformation, any topic' },
@@ -104,7 +109,7 @@ export function MessagesPage() {
           <Select
             aria-label="Sort by"
             value={sort}
-            onChange={(e) => setSort(e.target.value as SortKey)}
+            onChange={(e) => update({ sort: e.target.value })}
             options={[
               { value: 'flagged', label: 'Possible disinformation first' },
               { value: 'newest', label: 'Newest first' },
@@ -153,10 +158,7 @@ export function MessagesPage() {
                     onOpen={(ids) => update({ channels: ids, view: '' })}
                   />
                 ) : matching.length > 0 ? (
-                  <GroupList
-                    key={`${days} ${channels} ${show} ${query} ${sort}`}
-                    groups={[...matching].sort(SORTS[sort])}
-                  />
+                  <GroupList groups={[...matching].sort(SORTS[sort])} />
                 ) : (
                   <EmptyState
                     icon="layer-group"

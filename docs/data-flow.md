@@ -31,10 +31,10 @@
 
    | Part | Points |
    |---|---|
-   | Shares possible disinformation (how many, and what part of its shared messages) | 50 |
-   | Shares messages with the same partner again and again | 20 |
-   | Posts them within a short time of each other | 15 |
-   | Part of its posts that is shared | 15 |
+   | It posts possible disinformation (how many messages, and what part of those it has in common with other channels) | 50 |
+   | It repeats that disinformation with the same channel (at least 2 messages, full at 5) | 20 |
+   | It posts that disinformation at almost the same time as others (full within 5 minutes, none after 2 hours) | 15 |
+   | Its posts also appear in other channels, ordinary news included (full at 30%) | 15 |
 
    Only a channel's own wording counts: a neutral report is not blamed for another channel's slanted version of the same story. 70 and up is high, 40 and up is medium. A channel is not scored when the model has not checked its messages.
 6. **Alert.** Possible disinformation posted by several channels becomes a notification under the bell. Deleting one is saved per account.

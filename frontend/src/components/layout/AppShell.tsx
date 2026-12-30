@@ -34,7 +34,8 @@ export function AppShell({ children }: AppShellProps) {
 
   return (
     <div className="min-h-screen bg-surface-canvas p-2 sm:p-5 lg:p-8">
-      <div className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-[1440px] flex-col overflow-hidden rounded-shell bg-surface-app shadow-shell lg:flex-row">
+      {/* overflow-clip, not hidden: hidden would stop the sidebar from staying in view. */}
+      <div className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-[1440px] flex-col overflow-clip rounded-shell bg-surface-app shadow-shell lg:flex-row">
         {/* Left Navigation Column */}
         <Sidebar
           items={NAV_ITEMS}

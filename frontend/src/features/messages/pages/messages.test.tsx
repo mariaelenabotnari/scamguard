@@ -58,6 +58,65 @@ describe('Repeated messages', () => {
     expect(screen.queryByRole('button', { name: /stop showing only/i })).toBeNull();
   });
 
+  describe('with more messages than fit on one page', () => {
+    const [group] = API['/groups'];
+    const many = Array.from({ length: 20 }, (_, i) => ({
+      ...group,
+      id: `g${i + 1}`,
+      text: `Message number ${i + 1}`,
+    }));
+    const replies = { 'GET /groups': { status: 200, body: many } };
+    const texts = () => screen.getAllByText(/^Message number/).map((el) => el.textContent);
+
+    it('shows one page at a time', async () => {
+      renderApp('/messages', replies);
+      const pages = within(await screen.findByRole('navigation', { name: 'Pages' }));
+      expect(texts()).toHaveLength(8);
+      expect(screen.getByText('1 to 8 of 20')).toBeInTheDocument();
+      expect(pages.getByRole('button', { name: 'Previous' })).toBeDisabled();
+
+      fireEvent.click(pages.getByRole('button', { name: 'Next' }));
+      expect(texts()[0]).toBe('Message number 9');
+      expect(pages.getByRole('button', { name: 'Page 2' })).toHaveAttribute('aria-current', 'page');
+
+      fireEvent.click(pages.getByRole('button', { name: 'Page 3' }));
+      expect(texts()).toHaveLength(4);
+      expect(pages.getByRole('button', { name: 'Next' })).toBeDisabled();
+    });
+
+    it('opens the page in the address and returns to the first page when a filter changes', async () => {
+      renderApp('/messages?page=2', replies);
+      await screen.findByRole('navigation', { name: 'Pages' });
+      expect(texts()[0]).toBe('Message number 9');
+      fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'newest' } });
+      expect(texts()[0]).toBe('Message number 1');
+    });
+
+    it('comes back to the same page of the list from a message', async () => {
+      renderApp('/messages?days=30&page=2', {
+        'GET /groups': {
+          status: 200,
+          body: many.map((g, i) => (i === 8 ? { ...g, id: detail.id } : g)),
+        },
+      });
+      const [link] = await screen.findAllByRole('link', { name: /compare the posts/i });
+      fireEvent.click(link);
+      expect(
+        await screen.findByRole('heading', { name: /3 channels within/i }),
+      ).toBeInTheDocument();
+      const back = within(screen.getByRole('main')).getByRole('link', {
+        name: 'Repeated messages',
+      });
+      expect(back).toHaveAttribute('href', '/messages?days=30&page=2');
+    });
+
+    it.each(['99', '-1', 'abc'])('still shows messages for page=%s', async (page) => {
+      renderApp(`/messages?page=${page}`, replies);
+      await screen.findByRole('navigation', { name: 'Pages' });
+      expect(texts().length).toBeGreaterThan(0);
+    });
+  });
+
   it('shows a server error with a way to try again', async () => {
     renderApp('/messages', {
       'GET /groups': { status: 500, body: { error: { code: 'X', message: 'Database is locked' } } },

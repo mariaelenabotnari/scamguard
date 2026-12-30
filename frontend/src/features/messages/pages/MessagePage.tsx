@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { AppShell } from '../../../components/layout';
 import { PageHeader } from '../../../components/PageHeader';
 import { QueryState } from '../../../components/QueryState';
@@ -75,6 +75,7 @@ function PostCard({ post, isFirst }: { post: GroupPostDto; isFirst: boolean }) {
 
 export function MessagePage() {
   const { groupId = '' } = useParams<{ groupId: string }>();
+  const from = useLocation().state as { list?: string } | null;
   const group = useQuery({
     queryKey: ['groups', 'detail', groupId],
     queryFn: () => groupService.detail(groupId),
@@ -84,7 +85,7 @@ export function MessagePage() {
     <AppShell>
       <div className="mx-auto max-w-4xl space-y-5">
         <Link
-          to="/messages"
+          to={`/messages${from?.list ?? ''}`}
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-muted hover:text-brand-700"
         >
           <Icon name="chevron-left" className="text-[10px]" />

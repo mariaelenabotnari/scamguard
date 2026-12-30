@@ -89,8 +89,10 @@ export function Sidebar({
 
   return (
     <>
-      {/* Desktop / Tablet Persistent Column */}
-      <div className="hidden shrink-0 lg:block">{sidebarContent}</div>
+      {/* Desktop column: as high as the window, and stays in view while a long page scrolls */}
+      <div className="hidden shrink-0 bg-surface-sidebar lg:block">
+        <div className="sticky top-8 h-[calc(100vh-4rem)]">{sidebarContent}</div>
+      </div>
 
       {/* Mobile Drawer Overlay */}
       {isMobileOpen ? (

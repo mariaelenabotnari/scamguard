@@ -105,9 +105,26 @@ describe('Channels', () => {
     const detail = API['/watchlist/ch-first-news'];
     renderApp('/channels/ch-first-news');
     expect(await screen.findByRole('heading', { name: detail.title })).toBeInTheDocument();
-    expect(screen.getByText(`${detail.risk.points.narratives} of 50`)).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', {
+        name: `Why the risk score is ${detail.risk.score} out of 100`,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(`${detail.risk.points.narratives} of 50 points`)).toBeInTheDocument();
+    expect(screen.getByText('It posts possible disinformation')).toBeInTheDocument();
     expect(screen.getByText('Posts the same messages as')).toBeInTheDocument();
     expect(screen.getAllByRole('article')).toHaveLength(detail.groups.length);
+  });
+
+  it('says why there are no points when no disinformation was found', async () => {
+    const detail = API['/watchlist/ch-first-news'];
+    renderApp('/channels/ch-first-news', {
+      'GET /watchlist/ch-first-news': {
+        status: 200,
+        body: { ...detail, risk: { ...detail.risk, flaggedGroupsCount: 0 } },
+      },
+    });
+    expect(await screen.findAllByText(/^No points: none of its messages/)).toHaveLength(2);
   });
 
   it('downloads an export as a file', async () => {
