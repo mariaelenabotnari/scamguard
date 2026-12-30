@@ -205,6 +205,9 @@ def test_a_request_during_a_run_starts_one_more_run() -> None:
             entered.set()
             assert release.wait(5)
 
+        def check_single_posts(self) -> bool:
+            return False
+
     model = FakeNarrativeModel()
     runner = AnalysisRunner(lambda: SlowService(), model)  # type: ignore[arg-type,return-value]
     runner.request()

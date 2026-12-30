@@ -23,12 +23,8 @@ from app.services.channel_directory import DirectoryChannel
 from app.services.narrative_model import NARRATIVE_NAMES, narrative_name
 from app.services.period import ALL_TIME, Period
 from app.services.text_diff import word_diff
+from app.services.text_fold import fold_words
 from app.services.time_format import display_time
-
-
-def fold(text: str) -> str:
-    """For searching: ignores case and Romanian diacritics."""
-    return text.casefold().translate(str.maketrans("ăâîșşțţ", "aaisstt"))
 
 
 def label_dto(row: sqlite3.Row) -> NarrativeLabelDto:
@@ -77,13 +73,13 @@ class GroupService:
                 for r in rows
                 if wanted & followed & {str(p["channel_id"]) for p in posts_of[str(r["id"])]}
             ]
-        needle = fold(" ".join(query.split()))
+        needle = fold_words(query)
         if needle:
             rows = [
                 r
                 for r in rows
                 if any(
-                    needle in fold(" ".join(f"{p['text']} {p['handle']} {p['title']}".split()))
+                    needle in fold_words(f"{p['text']} {p['handle']} {p['title']}")
                     for p in posts_of[str(r["id"])]
                 )
             ]

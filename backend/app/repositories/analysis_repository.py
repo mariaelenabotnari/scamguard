@@ -4,13 +4,14 @@ import json
 import sqlite3
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 from app.db.database import DatabaseManager
 from app.dtos.watchlist_dto import ChannelRiskDto
 from app.services.period import ALL_TIME, Period
 from app.services.post_matching import Post, PostGroup
+from app.services.text_fold import fold_words
 from app.services.time_format import to_epoch
 
 # SQLite accepts a limited number of `?` in one statement.
@@ -33,6 +34,26 @@ class LabelledGroup:
     id: str
     group: PostGroup
     label: GroupLabel
+
+
+@dataclass(frozen=True)
+class SinglePost:
+    """A post that no other channel repeated. `label.is_flagged` None: not checked yet."""
+
+    post: Post
+    text_hash: str
+    label: GroupLabel
+
+
+@dataclass(frozen=True)
+class SinglePostFilter:
+    user_id: str
+    period: Period = ALL_TIME
+    channel_ids: tuple[str, ...] = ()
+    followed_only: bool = False
+    flagged_only: bool = False
+    narrative: str | None = None
+    query: str = ""
 
 
 class AnalysisRepository:
@@ -169,6 +190,41 @@ class AnalysisRepository:
                 ],
             )
 
+    def save_single_posts(self, singles: Sequence[SinglePost]) -> None:
+        """Replaces the previous posts that nobody repeated."""
+        with self._conn as conn:
+            conn.execute("DELETE FROM single_posts")
+            conn.executemany(
+                "INSERT INTO single_posts VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (
+                        s.post.id,
+                        s.post.channel_id,
+                        s.post.posted_at,
+                        s.text_hash,
+                        s.label.is_flagged,
+                        s.label.score,
+                        s.label.narrative,
+                    )
+                    for s in singles
+                ],
+            )
+
+    def label_single_posts(self, labels: dict[str, GroupLabel]) -> None:
+        """`labels`: text hash -> label."""
+        with self._conn as conn:
+            conn.executemany(
+                "UPDATE single_posts SET is_flagged = ?, flag_score = ?, narrative = ? "
+                "WHERE text_hash = ?",
+                [(v.is_flagged, v.score, v.narrative, h) for h, v in labels.items()],
+            )
+
+    def has_unchecked_single_posts(self) -> bool:
+        row = self._conn.execute(
+            "SELECT EXISTS (SELECT 1 FROM single_posts WHERE is_flagged IS NULL)"
+        ).fetchone()
+        return bool(row[0])
+
     def record_run(self, engine: str, posts: int, groups: int, flagged: int) -> None:
         with self._conn as conn:
             conn.execute(
@@ -277,6 +333,66 @@ class AnalysisRepository:
             ):
                 result[str(row["group_id"])].append(row)
         return result
+
+    def count_single_posts(self, wanted: SinglePostFilter) -> tuple[int, int]:
+        """(posts that match, posts of the same channels and period that aren't checked yet)."""
+        source, values = self._single_posts(wanted)
+        total = self._conn.execute(f"SELECT COUNT(*) {source}", values).fetchone()[0]
+        scope = replace(wanted, flagged_only=False, narrative=None, query="")
+        source, values = self._single_posts(scope)
+        unchecked = self._conn.execute(
+            f"SELECT COUNT(*) {source} AND s.is_flagged IS NULL", values
+        ).fetchone()[0]
+        return int(total), int(unchecked)
+
+    def single_post_rows(
+        self, wanted: SinglePostFilter, limit: int, offset: int
+    ) -> list[sqlite3.Row]:
+        """Newest first."""
+        source, values = self._single_posts(wanted)
+        return self._conn.execute(
+            f"""
+            SELECT s.*, w.handle, w.title, m.post_link, u.user_id IS NOT NULL AS followed,
+                   COALESCE(t.raw_text, n.normalised_text) AS text
+            {source}
+            ORDER BY s.posted_at DESC, s.message_id
+            LIMIT ? OFFSET ?
+            """,
+            (*values, limit, offset),
+        ).fetchall()
+
+    def _single_posts(self, wanted: SinglePostFilter) -> tuple[str, tuple[object, ...]]:
+        """FROM and WHERE for the posts an account can see."""
+        source = """
+            FROM single_posts s
+            JOIN messages m ON m.id = s.message_id
+            JOIN message_norm n ON n.message_id = s.message_id
+            JOIN watchlist_channels w ON w.id = s.channel_id
+            LEFT JOIN message_texts t ON t.message_id = s.message_id
+            LEFT JOIN user_channels u ON u.channel_id = s.channel_id AND u.user_id = ?
+            WHERE s.posted_at >= ? AND s.posted_at < ?
+              AND (w.in_directory = 1 OR u.user_id IS NOT NULL)
+              -- While an analysis runs, a copy can already have been found.
+              AND NOT EXISTS (SELECT 1 FROM post_group_posts p WHERE p.message_id = s.message_id)
+        """
+        values: list[object] = [wanted.user_id, wanted.period.since, wanted.period.until]
+        if wanted.channel_ids:
+            source += f" AND s.channel_id IN ({','.join('?' * len(wanted.channel_ids))})"
+            values += wanted.channel_ids
+        if wanted.followed_only:
+            source += " AND u.user_id IS NOT NULL"
+        if wanted.flagged_only:
+            source += " AND s.is_flagged = 1"
+        if wanted.narrative:
+            source += " AND s.narrative = ?"
+            values.append(wanted.narrative)
+        if needle := fold_words(wanted.query):
+            self._conn.create_function("fold", 1, fold_words, deterministic=True)
+            source += """ AND instr(fold(
+                COALESCE(t.raw_text, n.normalised_text) || ' ' || w.handle || ' ' || w.title
+            ), ?) > 0"""
+            values.append(needle)
+        return source, tuple(values)
 
     def alert_rows(self, user_id: str) -> list[sqlite3.Row]:
         """Alerts the account hasn't dismissed, about groups it can see."""
