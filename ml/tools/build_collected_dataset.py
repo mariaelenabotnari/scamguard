@@ -8,7 +8,11 @@
   stay unbiased); posts from the *priority* queue are keyword-selected, so they only go to train.
 * Near-duplicates of posts in the existing eval sets (gold, blind-150) and of earlier training sets are removed.
 * Posts that repeat a text from the reserved test week (channels reposting each other) are removed as well.
-Outputs (ml/data/processed/v2): telegram_collected_train.jsonl, telegram_collected_calib.jsonl, collected_report.json
+* Posts from channels outside Moldova are left out.
+* A few whole channels (L.MODEL_CHOICE_CHANNELS) are kept out of train; the notebook uses them to pick the best version of the
+  model. Posts there that repeat a training text are removed.
+Outputs (ml/data/processed/v2): telegram_collected_train.jsonl, telegram_collected_calib.jsonl, telegram_model_choice.jsonl,
+collected_report.json
 """
 
 from __future__ import annotations
@@ -120,10 +124,13 @@ def main() -> None:
     for name in ("telegram_llm_labeled_150", "telegram_extra_train", "telegram_extra_calib", "gold"):
         blocked |= {L.norm_text_key(r["text"]) for r in L.read_jsonl(OUT / f"{name}.jsonl")}
     reserved = CopyFinder(test_week_texts())
-    copies = 0
-    train, calib, heldout = [], [], []
+    copies = outside = 0
+    train, calib, heldout, choice = [], [], [], []
     for uid, f in final.items():
         p = posts[uid]
+        if p["channel"].lower() in L.OUTSIDE_CHANNELS:
+            outside += 1
+            continue
         if L.norm_text_key(p["text"]) in blocked:
             continue
         queue = Counter(e.get("queue", "") for e in f["evs"]).most_common(1)[0][0]
@@ -141,10 +148,18 @@ def main() -> None:
         if reserved.is_copy(p["text"]):
             copies += 1
             continue
-        (calib if queue == "random" and L.stable_bucket(uid) < 3 else train).append(rec)
+        if queue == "random" and L.stable_bucket(uid) < 3:
+            calib.append(rec)
+        elif p["channel"].lower() in L.MODEL_CHOICE_CHANNELS:
+            choice.append(rec)
+        else:
+            train.append(rec)
+    trained_on = CopyFinder([r["text"] for r in train])
+    choice = [r for r in choice if not trained_on.is_copy(r["text"])]
 
     OUT.mkdir(parents=True, exist_ok=True)
-    for name, rows in (("telegram_collected_train", train), ("telegram_collected_calib", calib), ("telegram_heldout_test", heldout)):
+    for name, rows in (("telegram_collected_train", train), ("telegram_collected_calib", calib), ("telegram_heldout_test", heldout),
+                       ("telegram_model_choice", choice)):
         with (OUT / f"{name}.jsonl").open("w", encoding="utf-8") as fh:
             for r in rows:
                 fh.write(json.dumps(r, ensure_ascii=False) + "\n")
@@ -157,6 +172,7 @@ def main() -> None:
     report = {
         "posts_collected": len(posts), "posts_labelled": len(final), "disputed": len(disputes),
         "train": len(train), "calib": len(calib), "heldout_test": len(heldout), "copies_of_test_week_removed": copies,
+        "outside_channels_removed": outside, "model_choice": len(choice), "model_choice_narrative": sum(r["primary_label"] != 10 for r in choice),
         "heldout_narrative": sum(r["primary_label"] != 10 for r in heldout),
         "class_counts": dict(sorted(Counter(r["primary_label"] for r in train + calib).items())),
         "by_channel": dict(Counter(r["channel"] for r in train + calib).most_common()),

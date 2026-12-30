@@ -13,11 +13,12 @@ md("""# ScamGuard v2: language-matched narrative classifier (Colab)
 genuine Romanian/Russian news. A model can reach ~100% binary accuracy by detecting "is it English?" (see the audit cell).
 This notebook (1) proves that, (2) machine-translates the English disinformation rows into their tagged language
 (MarianMT) so classes share the same languages, (3) fine-tunes `xlm-roberta-base` with class weights and early stopping,
+keeping the version that does best on real Telegram posts from channels left out of training,
 and (4) reports metrics on the only **honest** test sets: `gold` and the hand-labelled Telegram set.
 
 **Runtime:** Runtime > Change runtime type > GPU (T4 is enough, about 40 to 60 minutes because about 8,000 rows are translated).
 **How to run it:** choose the GPU first, then Runtime > Run all. When the second code cell asks for a file, upload `scamguard_ml_data.zip` from `ml/colab_upload/`. Keep the tab open. At the end the browser downloads `transformer_v2.zip`, which is the trained model.
-**Caveat:** translated text is still not real Telegram text. Treat results on `telegram_labeled_400` as the truth.""")
+**Caveat:** translated text is still not real Telegram text. Trust the Telegram results, not `val` and `test`.""")
 
 code("""!pip install -q "transformers>=4.40" accelerate sentencepiece sacremoses scikit-learn pyyaml""")
 
@@ -47,12 +48,14 @@ def load(name):
 
 POOL = load('pool_all')                         # v2 pool: every row has split/primary_label/label_quality; some need translation
 CACHE = {r['id']: r for r in load('translations')}   # translations already done locally
-EVAL = {n: load(n) for n in ['gold', 'telegram_llm_labeled_150']}   # telegram_labeled_400 overlaps the Telegram training posts, so it is not used
+EVAL = {n: load(n) for n in ['gold', 'telegram_llm_labeled_150']}
 TG_TRAIN = load('telegram_extra_train')   # 538 real posts, my labels (about 98% benign): hard negatives in the right style
 TG_CALIB = load('telegram_extra_calib')   # 232 real posts: only used to pick the alert threshold
 TG_TRAIN += load('telegram_collected_train')   # posts gathered and labelled with ml/tools (empty if you have not run them)
 TG_CALIB += load('telegram_collected_calib')
-for rows in [TG_TRAIN, TG_CALIB, EVAL['telegram_llm_labeled_150']]:
+TG_CHOICE = load('telegram_model_choice')   # whole channels kept out of training: they decide which version of the model is kept
+assert TG_CHOICE, 'telegram_model_choice.jsonl is missing: upload the newest scamguard_ml_data.zip'
+for rows in [TG_TRAIN, TG_CALIB, TG_CHOICE, EVAL['telegram_llm_labeled_150']]:
     for r in rows: r['text'] = clean_telegram_text(r['text'])   # same cleaning at train and test time
 
 # Binary-first design: the model's main job is "narrative-pushing vs. neutral" (flag = 1 - P(benign)).
@@ -63,7 +66,7 @@ GROUP_OF = {10: 10,                      # benign / neutral
             4: 4,                        # government and election delegitimisation
             6: 13, 7: 13, 8: 13, 9: 13, 11: 13, 13: 13}   # everything else
 GROUP_NAME = {10: 'benign', 1: 'war_russia_mobilisation', 2: 'eu_nato_west', 4: 'gov_election_delegitimisation', 13: 'other_narrative'}
-for rows in [POOL, TG_TRAIN, TG_CALIB, EVAL['gold'], EVAL['telegram_llm_labeled_150']]:
+for rows in [POOL, TG_TRAIN, TG_CALIB, TG_CHOICE, EVAL['gold'], EVAL['telegram_llm_labeled_150']]:
     for r in rows:
         r.setdefault('original_label', r['primary_label'])
         r['primary_label'] = GROUP_OF[r['original_label']]
@@ -113,24 +116,37 @@ for lang in ['ro', 'ru']:
     print(lang, f'done ({time.time()-t0:.0f}s)')
 SPLITS = {n: [r for r in POOL if r['split'] == n and not r.get('needs_translation')] for n in ['train', 'val', 'test']}
 SPLITS.update(EVAL)
-SPLITS['train'] = SPLITS['train'] + TG_TRAIN   # real Telegram posts, each one once
+once = {}   # every text once, also when two posts only differ in links or emoji; the real Telegram post wins
+for r in TG_TRAIN + SPLITS['train']: once.setdefault(' '.join(r['text'].lower().split()), r)
+print('repeated texts removed:', len(TG_TRAIN) + len(SPLITS['train']) - len(once))
+SPLITS['train'] = list(once.values())
 SPLITS['telegram_calib'] = TG_CALIB
+SPLITS['telegram_model_choice'] = TG_CHOICE
+ids = {r['id'] for r in SPLITS['train']}
+assert len(ids) == len(SPLITS['train']), 'a training post appears more than once'
+assert not ids & {r['id'] for r in TG_CALIB + TG_CHOICE}, 'a post used for checking is also in training'
 print('train rows incl. Telegram:', len(SPLITS['train']))
 for name in ['train', 'val', 'test']:
     r = audit.audit_split(SPLITS[name])
     print(name, len(SPLITS[name]), 'EN-share disinfo after translation:', r['english_share_of_disinformation'], '| is-English rule acc:', r['is_english_rule_binary_accuracy'])
 print(SPLITS['train'][0]['text'][:300])""")
 
-md("""## 4. Train `xlm-roberta-base` (class-weighted, early stopping on validation macro-F1)
+md("""## 4. Train `xlm-roberta-base` (class-weighted, best version picked on real Telegram posts)
+Twice per epoch the model is tested on `telegram_model_choice`: Moldovan channels it never trains on. The version that best separates
+disinformation from ordinary posts there is kept (average precision of the flag), and training stops after 3 checks without a better one.
+Label smoothing keeps the model from being 100% sure of everything.
+
 Five outputs: benign plus four narrative *groups* (see the merge table above). The **flag** is the binary decision `1 - P(benign) > threshold`;
 the group is only a hint. Groups with fewer than 20 training rows would be reported as **unsupported**, not hidden.""")
 code("""import numpy as np
 from torch import nn
 from torch.utils.data import DataLoader
-from sklearn.metrics import f1_score, accuracy_score, classification_report
+import torch.nn.functional as F
+from sklearn.metrics import average_precision_score, roc_auc_score
 from transformers import AutoTokenizer, AutoModelForSequenceClassification, get_linear_schedule_with_warmup
 
-SEED, MODEL, MAXLEN, BS, EPOCHS, LR = 42, 'FacebookAI/xlm-roberta-base', 160, 32, 6, 2e-5
+SEED, MODEL, MAXLEN, BS, EPOCHS, LR = 42, 'FacebookAI/xlm-roberta-base', 160, 32, 4, 2e-5
+CHECKS_PER_EPOCH, PATIENCE, SMOOTHING = 2, 3, 0.05
 random.seed(SEED); np.random.seed(SEED); torch.manual_seed(SEED)
 def clean_text(t): return re.sub(r'\\s+', ' ', re.sub(r'https?://\\S+|t\\.me/\\S+|@\\w+', ' ', t)).strip()
 
@@ -152,46 +168,9 @@ model = AutoModelForSequenceClassification.from_pretrained(MODEL, num_labels=len
 tl = loader(SPLITS['train'], True)
 opt = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=0.01)
 sched = get_linear_schedule_with_warmup(opt, int(0.1 * len(tl) * EPOCHS), len(tl) * EPOCHS)
-lossf = nn.CrossEntropyLoss(weight=torch.tensor(w, dtype=torch.float, device=dev))
+lossf = nn.CrossEntropyLoss(weight=torch.tensor(w, dtype=torch.float, device=dev), label_smoothing=SMOOTHING)
 scaler = torch.cuda.amp.GradScaler(enabled=dev == 'cuda')
 
-@torch.no_grad()
-def predict(rows):
-    model.eval(); preds = []
-    for ids, am, _ in loader(rows, False):
-        with torch.autocast(dev, enabled=dev == 'cuda'):
-            preds += model(input_ids=ids.to(dev), attention_mask=am.to(dev)).logits.argmax(-1).cpu().tolist()
-    return [LABELS[p] for p in preds]
-
-def score(rows):
-    if not rows: return {}
-    y = [r['primary_label'] for r in rows]; p = predict(rows)
-    present = sorted(set(y) & set(LABELS))
-    return {'n': len(rows), 'acc': round(accuracy_score(y, p), 4),
-            'macro_f1_present_classes': round(f1_score(y, p, labels=present, average='macro', zero_division=0), 4)}
-
-best, bad = -1, 0
-for ep in range(EPOCHS):
-    model.train()
-    for ids, am, y in tl:
-        ids, am, y = ids.to(dev), am.to(dev), y.to(dev)
-        with torch.autocast(dev, enabled=dev == 'cuda'):
-            loss = lossf(model(input_ids=ids, attention_mask=am).logits.float(), y)
-        opt.zero_grad(); scaler.scale(loss).backward(); scaler.unscale_(opt)
-        nn.utils.clip_grad_norm_(model.parameters(), 1.0); scaler.step(opt); scaler.update(); sched.step()
-    v = score(SPLITS['val']); print(f'epoch {ep+1}: val', v)
-    if v['macro_f1_present_classes'] > best:
-        best, bad = v['macro_f1_present_classes'], 0; model.save_pretrained('best'); tok.save_pretrained('best')
-    else:
-        bad += 1
-        if bad >= 2: print('early stop'); break
-model = AutoModelForSequenceClassification.from_pretrained('best').to(dev)""")
-
-md("""### 5a. Alert threshold from real Telegram posts
-Real prevalence of narrative posts is about 3 to 6%, so plain argmax over-flags. We only flag a post when
-P(not benign) exceeds a threshold chosen so that at most 5% of *benign* calibration posts (`telegram_extra_calib`, never trained on)
-are flagged. The 150-post blind set is untouched until the final evaluation.""")
-code("""import torch.nn.functional as F
 BEN = LABELS.index(10)
 
 @torch.no_grad()
@@ -202,14 +181,44 @@ def predict_proba(rows):
             out.append(F.softmax(model(input_ids=ids.to(dev), attention_mask=am.to(dev)).logits.float(), -1).cpu())
     return torch.cat(out).numpy()
 
-def decide(probs, t):
+def flag_quality(rows):
+    y = np.array([r['primary_label'] != 10 for r in rows]); s = 1 - predict_proba(rows)[:, BEN]
+    return {'n': len(rows), 'disinformation': int(y.sum()), 'avg_precision': round(float(average_precision_score(y, s)), 4), 'auroc': round(float(roc_auc_score(y, s)), 4)}
+
+best, bad, HISTORY = -1, 0, []
+check_every = max(1, len(tl) // CHECKS_PER_EPOCH)
+for ep in range(EPOCHS):
+    for step, (ids, am, y) in enumerate(tl, 1):
+        model.train()
+        ids, am, y = ids.to(dev), am.to(dev), y.to(dev)
+        with torch.autocast(dev, enabled=dev == 'cuda'):
+            loss = lossf(model(input_ids=ids, attention_mask=am).logits.float(), y)
+        opt.zero_grad(); scaler.scale(loss).backward(); scaler.unscale_(opt)
+        nn.utils.clip_grad_norm_(model.parameters(), 1.0); scaler.step(opt); scaler.update(); sched.step()
+        if step % check_every or step // check_every > CHECKS_PER_EPOCH: continue
+        v = {'epoch': round(ep + step / len(tl), 2), **flag_quality(SPLITS['telegram_model_choice'])}; HISTORY.append(v)
+        better = v['avg_precision'] > best
+        print(v, '<- best so far' if better else '')
+        if better:
+            best, bad = v['avg_precision'], 0; model.save_pretrained('best'); tok.save_pretrained('best')
+        else:
+            bad += 1
+            if bad >= PATIENCE: break
+    if bad >= PATIENCE: print('no improvement in the last', PATIENCE, 'checks, stopping'); break
+model = AutoModelForSequenceClassification.from_pretrained('best').to(dev)""")
+
+md("""### 5a. Alert threshold from real Telegram posts
+Real prevalence of narrative posts is about 3 to 6%, so plain argmax over-flags. We only flag a post when
+P(not benign) exceeds a threshold chosen so that at most 5% of *benign* calibration posts (`telegram_extra_calib`, never trained on)
+are flagged. The 150-post blind set is untouched until the final evaluation.""")
+code("""def decide(probs, t):
     flag = (1 - probs[:, BEN]) > t
     masked = probs.copy(); masked[:, BEN] = -1
     return [LABELS[masked[i].argmax()] if flag[i] else 10 for i in range(len(probs))]
 
 cal = SPLITS['telegram_calib']; pc = predict_proba(cal)
 benign_scores = np.array([1 - pc[i, BEN] for i, r in enumerate(cal) if r['primary_label'] == 10])
-THRESH = float(max(0.5, np.percentile(benign_scores, 95)))
+THRESH = float(np.percentile(benign_scores, 95))
 cal_pred = decide(pc, THRESH)
 print(f'threshold={THRESH:.3f}; calib benign flagged={np.mean([p != 10 for p, r in zip(cal_pred, cal) if r["primary_label"] == 10]):.3f}',
       f'narrative caught={sum(p != 10 and r["primary_label"] != 10 for p, r in zip(cal_pred, cal))}/{sum(r["primary_label"] != 10 for r in cal)}')""")
@@ -228,7 +237,6 @@ for k in ['val', 'test', 'gold', 'telegram_llm_labeled_150']:
     y = [r['primary_label'] for r in rows]
     RESULTS[k] = metrics_v2.report(y, p, [r['text'] for r in rows], [bool(r.get('is_disinformation')) for r in rows], k)
     tp = sum(a != 10 and b != 10 for a, b in zip(y, p)); fl = sum(b != 10 for b in p); po = sum(a != 10 for a in y)
-    from sklearn.metrics import roc_auc_score, average_precision_score
     yb = np.array([a != 10 for a in y]); sc = 1 - pr[:, BEN]
     auroc = round(float(roc_auc_score(yb, sc)), 4) if 0 < yb.sum() < len(yb) else None
     ap = round(float(average_precision_score(yb, sc)), 4) if yb.sum() else None
@@ -241,7 +249,7 @@ print('Groups:', GROUP_NAME)""")
 
 md("## 6. Export (download and place in `ml/models/transformer_v2/`)")
 code("""json.dump({'labels': LABELS, 'group_of_original_class': GROUP_OF, 'group_names': GROUP_NAME, 'unsupported': UNSUPPORTED, 'base_model': MODEL, 'max_len': MAXLEN, 'seed': SEED,
-           'alert_threshold': THRESH, 'metrics': RESULTS, 'train_counts': {str(k): v for k, v in cnt.items()},
+           'alert_threshold': THRESH, 'metrics': RESULTS, 'model_choice_history': HISTORY, 'train_counts': {str(k): v for k, v in cnt.items()},
            'note': 'English disinformation rows were machine-translated (MarianMT). Telegram metrics are the honest ones.'},
           open('best/scamguard_meta.json', 'w'), indent=2)
 !zip -qr transformer_v2.zip best
