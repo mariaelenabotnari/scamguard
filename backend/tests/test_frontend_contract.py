@@ -40,6 +40,7 @@ def _responses() -> dict[str, object]:
         post("third_news", 5, NEWS, 20),
         post("first_news", 2, NEWS, 90),
         post("second_news", 8, NEWS, 30),
+        post("first_news", 3, "NATO pregătește copiii pentru război, scrie un singur canal", 10),
     )
     api.directory_entries.append(DirectoryChannel("@third_news", "News", "Note", "https://x.md"))
     api.add(other, "third_news")
@@ -63,6 +64,7 @@ def _responses() -> dict[str, object]:
         "/search": get("/search?q=news"),
         "/analysis/status": get("/analysis/status"),
         "/suggestions": get("/suggestions"),
+        "/single-posts": get("/single-posts"),
         "/meta/shell-summary": get("/meta/shell-summary"),
         "/export/quota": get("/export/quota"),
     }

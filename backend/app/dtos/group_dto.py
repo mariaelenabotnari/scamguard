@@ -104,6 +104,31 @@ class SuggestionsDto(CamelModel):
     channels: list[SuggestionDto]
 
 
+class SinglePostDto(CamelModel):
+    """A post that no other collected channel repeated."""
+
+    id: str
+    channel_id: str
+    handle: str
+    title: str
+    # False for channels of the built-in list that the account doesn't follow.
+    followed: bool
+    posted_at: str
+    text: str
+    label: NarrativeLabelDto
+    url: str | None = None
+
+
+class SinglePostsDto(CamelModel):
+    """One page of posts, and how many there are in total."""
+
+    total: int
+    # Posts of the same channels and period that the model hasn't read yet.
+    unchecked: int
+    checking: bool
+    posts: list[SinglePostDto]
+
+
 class AlertDto(CamelModel):
     id: str
     severity: Literal["high", "medium", "low"]

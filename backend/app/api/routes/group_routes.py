@@ -5,10 +5,22 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query
 
-from app.core.dependencies import CurrentUserDep, DirectoryRunnerDep, GroupServiceDep
+from app.core.dependencies import (
+    AnalysisRunnerDep,
+    CurrentUserDep,
+    DirectoryRunnerDep,
+    GroupServiceDep,
+    SinglePostServiceDep,
+)
 from app.core.errors import AppError
 from app.dtos.dashboard_dto import ShellSummaryDto
-from app.dtos.group_dto import AlertDto, PostGroupDetailDto, PostGroupDto, SuggestionsDto
+from app.dtos.group_dto import (
+    AlertDto,
+    PostGroupDetailDto,
+    PostGroupDto,
+    SinglePostsDto,
+    SuggestionsDto,
+)
 from app.services.period import ALL_TIME, Period
 
 router = APIRouter(prefix="/api/v1", tags=["groups"])
@@ -33,6 +45,10 @@ def read_period(
     return Period.last_days(days) if days else ALL_TIME
 
 
+def _ids(value: str) -> list[str]:
+    return [part.strip() for part in value.split(",") if part.strip()]
+
+
 PeriodDep = Annotated[Period, Depends(read_period)]
 
 
@@ -49,7 +65,7 @@ def list_groups(
     return groups.list_groups(
         user.id,
         period=period,
-        channel_ids=[c.strip() for c in channels.split(",") if c.strip()],
+        channel_ids=_ids(channels),
         narrative=narrative,
         flagged_only=flagged,
         query=q,
@@ -59,6 +75,35 @@ def list_groups(
 @router.get("/groups/{group_id}", response_model=PostGroupDetailDto)
 def get_group(user: CurrentUserDep, group_id: str, groups: GroupServiceDep) -> PostGroupDetailDto:
     return groups.get_group(user.id, group_id)
+
+
+@router.get("/single-posts", response_model=SinglePostsDto)
+def list_single_posts(
+    user: CurrentUserDep,
+    single_posts: SinglePostServiceDep,
+    runner: AnalysisRunnerDep,
+    period: PeriodDep,
+    channels: Annotated[str, Query(description="Comma-separated channel ids")] = "",
+    followed: Annotated[bool, Query(description="Only channels on the account's list")] = False,
+    narrative: Annotated[str | None, Query(max_length=60)] = None,
+    flagged: bool = False,
+    q: Annotated[str, Query(max_length=200)] = "",
+    page: Annotated[int, Query(ge=1, le=100_000)] = 1,
+    per_page: Annotated[int, Query(alias="perPage", ge=1, le=100)] = 20,
+) -> SinglePostsDto:
+    """Posts of all collected channels that no other channel repeated."""
+    return single_posts.list_posts(
+        user.id,
+        period=period,
+        channel_ids=_ids(channels),
+        followed_only=followed,
+        flagged_only=flagged,
+        narrative=narrative,
+        query=q,
+        page=page,
+        per_page=per_page,
+        checking=runner.is_running,
+    )
 
 
 @router.get("/suggestions", response_model=SuggestionsDto)
