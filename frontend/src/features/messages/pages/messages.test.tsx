@@ -92,6 +92,24 @@ describe('Repeated messages', () => {
       expect(texts()[0]).toBe('Message number 1');
     });
 
+    it('comes back to the same page of the list from a message', async () => {
+      renderApp('/messages?days=30&page=2', {
+        'GET /groups': {
+          status: 200,
+          body: many.map((g, i) => (i === 8 ? { ...g, id: detail.id } : g)),
+        },
+      });
+      const [link] = await screen.findAllByRole('link', { name: /compare the posts/i });
+      fireEvent.click(link);
+      expect(
+        await screen.findByRole('heading', { name: /3 channels within/i }),
+      ).toBeInTheDocument();
+      const back = within(screen.getByRole('main')).getByRole('link', {
+        name: 'Repeated messages',
+      });
+      expect(back).toHaveAttribute('href', '/messages?days=30&page=2');
+    });
+
     it.each(['99', '-1', 'abc'])('still shows messages for page=%s', async (page) => {
       renderApp(`/messages?page=${page}`, replies);
       await screen.findByRole('navigation', { name: 'Pages' });

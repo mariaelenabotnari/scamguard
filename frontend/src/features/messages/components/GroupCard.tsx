@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { Card, Icon } from '../../../components/ui';
 import type { PostGroupDto } from '../../../dtos/group.dto';
 import { formatDuration, plural } from '../wording';
@@ -7,6 +7,7 @@ import { NarrativeBadge } from './NarrativeBadge';
 
 /** One message, shown once: the text on the left, every channel that posted it on the right. */
 export function GroupCard({ group }: { group: PostGroupDto }) {
+  const { pathname, search } = useLocation();
   return (
     <Card padding="none">
       <article aria-label={`Message posted by ${plural(group.channelsCount, 'channel')}`}>
@@ -25,6 +26,8 @@ export function GroupCard({ group }: { group: PostGroupDto }) {
             <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
               <Link
                 to={`/messages/${group.id}`}
+                // Lets the message's own back link return to this page of the list.
+                state={pathname === '/messages' ? { list: search } : undefined}
                 className="inline-flex items-center gap-1.5 font-semibold text-brand-700 hover:underline"
               >
                 Compare the posts
